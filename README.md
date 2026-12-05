@@ -20,6 +20,70 @@ A complete FiveM resource implementing the **Obtenebration** Discipline (Lasombr
 
 ---
 
+## Developer Testing Commands
+
+All commands are always registered. **Server-side commands** require the ACE permission `command.<name>` — add these lines to your `server.cfg` for your admin group:
+
+```
+add_ace group.admin command.obt_test         allow
+add_ace group.admin command.obt_powers       allow
+add_ace group.admin command.obt_grant        allow
+add_ace group.admin command.obt_state        allow
+add_ace group.admin command.obt_deactivate   allow
+add_ace group.admin command.obt_deactivate_all allow
+```
+
+### Server-side (server console or RCON)
+
+| Command | Usage | Description |
+|---|---|---|
+| `/obt_powers` | `/obt_powers` | List every registered power and its dot cost |
+| `/obt_test` | `/obt_test <Power> [targetSrc]` | **Bypass all resource checks** and activate a power. Blood, WP, cooldown and dot-rating are all skipped. The roll still runs (dice may fail naturally). Prints result to console. |
+| `/obt_grant` | `/obt_grant [src] [dots]` | Stores a debug dot-rating (1–9) in the player’s state. Used by the stub bridge. |
+| `/obt_state` | `/obt_state [src]` | Print all active powers and their time-remaining for a player. |
+| `/obt_deactivate` | `/obt_deactivate <Power> [src]` | Force-deactivate a single power for a player (cleanup). |
+| `/obt_deactivate_all` | `/obt_deactivate_all [src]` | Clear **all** active powers and cooldowns for a player in one shot. |
+
+### Client-side (in-game chat)
+
+| Command | Usage | Description |
+|---|---|---|
+| `/obtenebration` | `/obtenebration` | Toggle the radial power wheel (normal flow, resources required). Also mapped to **F6** by default. |
+| `/obt_activate` | `/obt_activate <Power> [key=value ...]` | Activate a power directly without opening the menu. Goes through **normal** server validation (blood/WP required). Pass optional `key=value` pairs for powers that need args. |
+| `/obt_client_deactivate` | `/obt_client_deactivate <Power>` | Ask the server to deactivate a power. |
+
+#### `/obt_activate` examples
+
+```
+/obt_activate ShadowPlay
+/obt_activate Shadowstep
+/obt_activate ShroudOfNight outsideLoS=false
+/obt_activate Oubliette target=3
+/obt_activate ShadowPerspective senses=2 tx=100.0 ty=200.0 tz=30.0
+/obt_activate DarknessWithin target=5
+```
+
+#### Typical dev workflow (no framework installed)
+
+```
+# In server console — grant yourself 9 dots and test Shadow Play:
+obt_grant 1 9
+obt_test ShadowPlay 1
+
+# Test a power that needs a second player as target (src 2):
+obt_test DarknessWithin 1 2
+
+# Clean up everything:
+obt_deactivate_all 1
+
+# Roll a specific power and read the dice output in the console:
+obt_test AhrimansDemesne 1
+# → [Obtenebration:Test] AhrimansDemesne → SUCCESS (src=1)
+# →   Pool 4 / Diff 6 → 2 success(es), 0 one(s)
+```
+
+---
+
 ## Powers Reference
 
 | Dots | Power | Blood | WP | Roll |
@@ -158,15 +222,6 @@ exports.obtenebration:GetObtenebrRating(src)     → number
 | `obtenebration:rotschreckCheck` | `diff, context` | Trigger Rötschreck on the client |
 | `obtenebration:darknessWithinEnd` | `voluntary, returned` | Darkness Within ended |
 | `obtenebration:willpowerLoss` | `amount` | Shadow Twin was destroyed |
-
----
-
-## Debug Commands
-
-Set `Config.Debug = true` in `config.lua` to unlock:
-
-- `/obt_grant [src] [dots]` — Grant Obtenebration dots to a player.
-- `/obt_state [src]` — Print active powers for a player to server console.
 
 ---
 
