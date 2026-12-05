@@ -72,6 +72,51 @@ RegisterNUICallback('activate', function(data, cb)
     cb({})
 end)
 
+-- ─── Client Dev Commands ────────────────────────────────────────────────────────
+-- These run on the CALLING client and go through normal server validation.
+-- They are always registered (unrestricted) so any in-game dev can type them.
+-- Use /obt_test (server command) to bypass resource checks.
+
+-- /obt_activate <power> [args as key=value ...]
+-- Examples:
+--   /obt_activate ShadowPlay
+--   /obt_activate Shadowstep
+--   /obt_activate Oubliette target=3
+--   /obt_activate ShroudOfNight outsideLoS=true
+RegisterCommand('obt_activate', function(src, args)
+    local power = args[1]
+    if not power then
+        UIBridge.Toast('Usage: /obt_activate <power>', 'info')
+        return
+    end
+
+    -- Parse optional key=value pairs from remaining args
+    local extraArgs = {}
+    for i = 2, #args do
+        local k, v = args[i]:match('^(.-)=(.+)$')
+        if k and v then
+            -- Coerce value types
+            if v == 'true'  then v = true
+            elseif v == 'false' then v = false
+            elseif tonumber(v) then v = tonumber(v)
+            end
+            extraArgs[k] = v
+        end
+    end
+
+    TriggerServerEvent('obtenebration:activate', power, extraArgs)
+end, false)
+
+-- /obt_deactivate <power>  (client-side convenience; asks server to clear the power)
+RegisterCommand('obt_client_deactivate', function(src, args)
+    local power = args[1]
+    if not power then
+        UIBridge.Toast('Usage: /obt_client_deactivate <power>', 'info')
+        return
+    end
+    TriggerServerEvent('obtenebration:deactivate', power)
+end, false)
+
 -- ─── Result Handler ───────────────────────────────────────────────────────────
 
 local resultHandlers = {}  -- registered by client/powers/*.lua
@@ -92,14 +137,14 @@ AddEventHandler('obtenebration:result', function(result)
     -- Handle error reasons
     if not result.ok then
         local msgs = {
-            insufficient_dots   = 'Insufficient Obtenebration rating.',
-            insufficient_blood  = 'Not enough blood.',
+            insufficient_dots      = 'Insufficient Obtenebration rating.',
+            insufficient_blood     = 'Not enough blood.',
             insufficient_willpower = 'Not enough Willpower.',
-            cooldown            = 'Power is on cooldown.',
-            already_active      = 'Power is already active.',
-            invalid_target      = 'Invalid target.',
-            out_of_range        = 'Target out of range.',
-            unknown_power       = 'Unknown power.',
+            cooldown               = 'Power is on cooldown.',
+            already_active         = 'Power is already active.',
+            invalid_target         = 'Invalid target.',
+            out_of_range           = 'Target out of range.',
+            unknown_power          = 'Unknown power.',
         }
         UIBridge.Toast(msgs[result.reason] or ('Error: ' .. tostring(result.reason)), 'error')
         return
