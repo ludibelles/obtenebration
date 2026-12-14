@@ -1,0 +1,177 @@
+# Obtenebration – Audit of the original resource (v1.0.0)
+
+Audited: every file in the uploaded `obtenebration-main` archive (46 files: 32 Lua, 4 JS, 1 HTML, 1 CSS, 1 README, plus bridge adapters).
+
+How claims were checked:
+
+* **Native names and signatures:** checked against the CitizenFX natives database (`citizenfx/natives`) and FiveM's own `ext/native-decls`. The checker indexed 7,055 native names, including FiveM's Lua name mangling such as `GetGroundZFor_3dCoord`.
+* **Particle assets, sounds, timecycles, post-fx and models:** checked against the GTA V data dumps (`DurtyFree/gta-v-data-dumps`: `particleEffectsCompact.json`, `soundNames.json`, `timecycleModifiers.json`, `animPostFxNamesCompact.json`, `PedList.ini`, `vehicles.json`).
+* **Event dispatch:** checked against the FiveM Lua runtime (`citizen/scripting/lua/scheduler.lua`).
+
+Nothing below was observed in-game: GTA V cannot run in this environment. Each finding comes from reading the code and checking it against the reference data above.
+
+Severity key: **BLOCKER** = the power cannot work as shipped. **MAJOR** = it works but is wrong or leaks. **MINOR** = cosmetic or hygiene.
+
+---
+
+## 1. Systemic problems (affect every power)
+
+| # | Severity | Finding | Evidence |
+|---|---|---|---|
+| S1 | BLOCKER | **The radial menu sends no arguments.** `ui/js/app.js` sends `fetchNUI('activate', { power: power.id, args: {} })`, and `client/main.lua` forwards `args` unchanged. Every server handler that needs `args.target`, `args.x/y/z` or `args.tx/ty/tz` gets `nil`. | `app.js` `ObtRadial.onSelect`; `server/powers/*.lua` |
+| S2 | BLOCKER | **Damage never lands.** Every damage path calls `Bridge.ApplyDamage`, which is a no-op in `bridge/stub.lua`: it only prints when `Config.Debug` is on. | `bridge/stub.lua` `Bridge.ApplyDamage` |
+| S3 | BLOCKER | **Dice can fail any activation.** With stub stats (2 + 2 = 4 dice, difficulty 7), each die succeeds 40% of the time and rolls a 1 10% of the time. About 1 activation in 4 yields 0 net successes and a "Failed" or "Botch" toast with no effect. | `server/dice.lua`, `bridge/stub.lua` |
+| S4 | BLOCKER | **Particle cleanup crashes.** `Particles.Remove` and `Particles.StopAll` call `StopParticleFxLoopedAndRemoveEntity` and `StopParticleFx`. Neither native exists in the database (the real ones are `StopParticleFxLooped` and `RemoveParticleFx`). Calling a nil global raises "attempt to call a nil value", so every per-power cleanup function throws on its first particle. Only `pcall` in `onClientResourceStop` hides it. | `client/particles.lua` |
+| S5 | BLOCKER | **The configured particle names do not exist.** Asset `scr_rcpaleo1` is not in the GTA V ptfx dump at all. `core/ent_sht_steam_sm` is not an effect (`core/ent_sht_steam` is). The asset loads fail for 5 s or the effect start silently fails, so **no power shows particles**. | `config.lua` `Config.Particles.assets`; checked against `particleEffectsCompact.json` |
+| S6 | MAJOR | **Particles are spawned at fixed world coordinates** (`StartParticleFxLoopedAtCoord` at the cast position). Walking away leaves them behind, and nothing ever follows the player. | every `client/powers/*.lua` |
+| S7 | MAJOR | **Particle scale is capped at 0.30** (`Config.Particles.maxScale`). Most smoke effects are barely visible at that size. | `config.lua` |
+| S8 | MAJOR | **Notifications from the server never show.** `Bridge.Notify` (server side) fires `obtenebration:toast`, which no client script handles. Every server-side message is lost: Shadow Lair limits, Darkness Within resist, `/obt_test` feedback. | `bridge/stub.lua`, grep shows no handler |
+| S9 | MAJOR | **The sync model is inconsistent.** Some effects go to `-1` (every player on the server): ShroudOfNight, ArmsOfAbyss, BlackMetamorphosis, TenebrousForm, ShadowTwin, Oubliette, ShadowWatchtower, Ahriman. Others go only to the caster: ShadowPlay, Steed, Shadowstep, Lair, Perspective, DarknessWithin. Deactivation (`obtenebration:deactivated`) **always** goes to the caster only, so every other client keeps broadcast particles **forever**. The `-1` broadcasts also run caster-only logic on everyone: `UIBridge.SetPowerActive('ArmsOfAbyss', true)` adds the tray icon on **every player's HUD**. | `server/powers/*.lua`, `client/main.lua` |
+| S10 | MAJOR | **Nothing tells the client that a power expired.** The server stores `expiry` but only checks it lazily inside `IsActivePower`. Client visuals, alpha changes and cameras stay on indefinitely. | `server/state.lua` |
+| S11 | MAJOR | **No death, respawn or disconnect safety.** `playerDropped` clears server state only: an Oubliette victim stays frozen if the caster quits, and twins or steeds are orphaned. The death watcher in `particles.lua` stops particles but leaves powers "active", so alpha, collision and cameras persist. | `server/state.lua`, `client/particles.lua` |
+| S12 | MAJOR | **The UI loads fonts from Google's CDN** (`fonts.googleapis.com`). It breaks offline or on firewalled servers, and leaks player IPs to Google. | `ui/index.html` |
+| S13 | MINOR | `RegisterNetEvent('x', true)` passes `true` as a handler. The runtime skips non-functions (`scheduler.lua` checks `type(handlerFn) == 'function'`), so it is harmless but wrong: it adds a dead handler entry per event. | all `RegisterNetEvent(..., true)` calls |
+| S14 | MINOR | Courage and Rötschreck checks only toast text, and Willpower loss is a toast. These are pure tabletop artifacts with no gameplay. | `client/main.lua`, `server/powers/shadow_twin.lua` |
+| S15 | MINOR | `Config.UI.sounds` holds sound-set names in the sound-name slot and is never read. No power plays any sound. | `config.lua` |
+| S16 | MINOR | The background canvas (`#bg-canvas`, 28 animated smoke wisps) and the film grain render **all the time**, even with the menu closed. That costs a CEF repaint every frame during gameplay. | `ui/js/effects.js`, `ui/css/style.css` |
+| S17 | MINOR | The menu reads `Bridge.GetBloodPoints()` and similar on the **client**, where the stub returns constants. Real framework adapters would need server data, but no sync exists. | `client/main.lua` `OpenMenu` |
+| S18 | MINOR | `/obt_test` monkey-patches global `Bridge.*` and `State.*` functions. If a handler errors or yields, the bypass leaks to other players' activations. | `server/main.lua` |
+| S19 | MINOR | Every dev command needs ACE permissions, and `Config.Debug` gates nothing useful. Testing one power with no framework takes server-console commands with player IDs. | `server/main.lua`, `README.md` |
+
+---
+
+## 2. Per-power findings: why each one "does nothing"
+
+### 1. Shadow Play (•)
+* **Wrong:** It spawns 3 particles at fixed coords (S6) from a non-existent asset (S5), so nothing is visible.
+* **No real effect:** The "+1 Stealth / +1 difficulty" bonuses are numbers that nothing consumes, and the Courage checks only toast (S14).
+* **Toggle:** The off path works, but cleanup throws (S4).
+
+### 2. Shroud of Night (••)
+* **BLOCKER (S1):** Without `args.x/y/z` the cloud spawns **on the caster**.
+* Dice can fail it (S3).
+* **Wrong:** It is broadcast to `-1`, but cleanup reaches the caster only (S9), so other clients leak 5 particle handles each.
+* **No real effect:** There is no darkness, no vision penalty, no movement and no drawn sphere. Particles are invalid (S5).
+
+### 3. Arms of the Abyss (•••)
+* Particles sit at fixed points with an invalid asset (S5, S6). There are no tentacle visuals, no targeting, no grab and no damage.
+* `obtenebration:armUpgrade` has no UI trigger.
+* **Wrong:** Broadcast to `-1`, it adds the tray icon to every player's HUD (S9).
+
+### 4. Black Metamorphosis (••••)
+* **MAJOR:** `StopVFX` calls `SetPedComponentVariation(ped, 0, 0, 0, 2)`, which **resets the caster's head/face component to default** and overwrites their character's look.
+* There are no buffs, and the "tentacles" are 4 fixed-coord particles.
+* The botch path calls the no-op damage (S2).
+* The alpha fade runs in a thread with no cancellation, so a toggle during the fade leaves alpha at 180.
+
+### 5. Tenebrous Form (•••••)
+* **BLOCKER:** `SetEntityCollision(ped, false, false)` on a free (not frozen) ped **drops the player through the map**.
+* No invincibility, proofs, speed change or weapon lock, so this is not a "shadow form".
+* Broadcast to `-1` (S9). The alpha-fade thread is not cancelled on toggle.
+
+### 6. The Darkness Within (••••• •)
+* **BLOCKER (S1):** `args.target` is nil, so the result is always `invalid_target`.
+* With a target given via `/obt_activate DarknessWithin target=3`:
+  * It works **only on players**, not NPCs.
+  * The drain loop calls `Bridge.SpendBloodPoints(target)`, which is a stub.
+  * A Stamina resist roll **every second** almost always ends it within 1–3 s.
+  * There is no visual link and no damage or heal.
+
+### 7. Shadow Perspective (••••• •)
+* **BLOCKER (S1):** `tx/ty/tz` default to `0,0,0`, so the distance is always above 50 m and the result is always `out_of_range`.
+* With coords given:
+  * The camera has no rotation or mouse look.
+  * There is no `SetFocusPosAndVel`, so the world does not stream.
+  * There is **no exit key**, so the player stays locked in the cam until `/obt_client_deactivate`.
+
+### 8. Shadow Steed (••••• •) – removed in the rebuild (not in V20 or Lore of the Clans; see section 5)
+* **BLOCKER:** The model `a_c_horse_rangerbrown` is a Red Dead Redemption 2 model and is not in GTA V's `PedList`, so it falls back to `a_c_boar`.
+* `CreatePed(28, …)` spawns a boar the player cannot ride.
+* `SetPedComponentVariation` on an animal does nothing useful.
+* No warp-in, colour, speed or despawn timer.
+
+### 9. Shadowstep (••••• •)
+* **BLOCKER (S1):** With no coords, the destination is the caster's own position, so it teleports in place.
+* **MAJOR:** It teleports **twice**: the server sends an `obtenebration:effect` and returns `result.dest`, and both the result handler and the effect handler call `SetEntityCoords`.
+* No ground snap. `ShadowstepPull` (pull variant) needs a typed target ID and has no menu entry.
+
+### 10. Shadow Lair (••••• ••)
+* **BLOCKER:** It sets alpha to 0 but **nothing in the UI fires the exit event** (`obtenebration:shadowLairExit`). The player stays invisible until the 3,600 s expiry, which (S10) never reaches the client. The only way out is a dev command.
+* There is no invulnerability while "in the lair": the invisible player can still be shot.
+
+### 11. Shadow Twin (••••• ••)
+* `CreatePed` with the player model, then `SetPedComponentVariation(ci, 0, 0, 2)` for 0–11. That resets every clothing slot to default instead of painting it black.
+* The twin has **no tasks**: it stands still forever.
+* `obtenebration:shadowTwinKilled` is never fired by any client.
+* It is networked and only deleted by the caster's cleanup, so it is orphaned if the caster leaves (S11).
+* Dice can fail it (Willpower roll, difficulty 8 → frequent failure).
+
+### 12. Oubliette (••••• •••)
+* **BLOCKER (S1):** `args.target` is nil, so the result is always `invalid_target`.
+* With a target: it is players only, it is contested by two dice rolls, and the freeze is never released if the caster disconnects (S11).
+* No damage (the suffocation timer is stored but unused). Particles are invalid.
+
+### 13. Shadow Watchtower (••••• •••)
+* A fixed overview cam, but the body stays unfrozen and controllable.
+* No invulnerability, movement, scouting or detection.
+* `obtenebration:watchtowerShift` has no trigger, and the camera cannot move.
+
+### 14. Ahriman's Demesne (••••• ••••)
+* **BLOCKER:** The client defines `RegisterNUICallback('ahrimansChannel')`, but nothing in the NUI ever calls it. The wedge fires `activate` directly, with no channel, no warning and no build-up.
+* Damage goes to `Bridge.ApplyDamage` (no-op, S2). It affects players only, not NPCs or vehicles.
+* VFX: 5 invalid particles (S5).
+
+---
+
+## 3. Other latent bugs found while grepping
+
+* `client/main.lua` `obt_activate` parses `key=value` but types like `target=3` are server IDs, which a player rarely knows.
+* `server/main.lua` `exports('GetObtenebrRating')` depends on `Bridge`, which the requested rebuild removes. The export is dropped and replaced with `IsPowerActive` and `GetActivePowers`.
+* `client/particles.lua` keeps one global handle list with eviction of the "oldest" handle. Eviction can stop a different power's particle, and that power's own handle list still holds the stale ID.
+* `client/powers/shadow_watchtower.lua` handles `active == 'shift'`, but `TriggerClientEvent(..., 'shift', ...)` is only sent to the caster while start/stop went to `-1`, so remote clients see a different state.
+* `server/powers/darkness_within.lua` reads `d.extra.siphoned` after `State.ClearActivePower` may already have removed `d`. This is guarded by `if not d then break`, but the resist branch notifies through the broken `Bridge.Notify` (S8).
+* `ui/js/app.js` `tray_update` only adds items and never removes them.
+* `ui/js/radial.js` uses emoji glyphs as icons. Rendering depends on the client's system fonts.
+
+---
+
+## 4. Decisions taken for the rebuild
+
+1. The bridge and dice systems are removed entirely. Every activation succeeds unless it is on cooldown, the player lacks blood (only when `Config.UseBlood`), or there is no valid target.
+2. Powers gather their own targets client-side: a crosshair raycast, a ped cone search, or an aim point with E to confirm.
+3. Damage is applied on the machine that owns the ped. That is the caster for locally owned NPCs, and the victim's own client (relayed by the server) for players and remotely owned NPCs.
+4. There is one sync model:
+   * **State bags** carry persistent per-entity looks (alpha, scorched shader, aura).
+   * **Targeted relay events** go to players within `Config.Sync.radius` (never `-1`) for transient visuals.
+   * The server tracks who received each relay so it can send stops to exactly those players.
+5. Particle effects use verified asset/effect pairs in **candidate chains**: newer-DLC dark effects first, base-game effects as fallback, and a `DrawMarker` fallback last. `/obt_fx` tests any pair in-game.
+
+---
+
+## 5. Lore check against the source books (added after the first pass)
+
+The owner supplied *Vampire: The Masquerade 20th Anniversary Edition* (V20) and *Lore of the Clans* (LotC) and asked that anything not in these books be removed. Every power was checked against the books' text:
+
+| Power | Source | Outcome |
+|---|---|---|
+| Shadow Play, Shroud of Night, Arms of the Abyss, Black Metamorphosis, Tenebrous Form | V20 p.188-190 | Kept. Shroud of Night and Black Metamorphosis now also make mortals flee (both books say so). |
+| The Darkness Within, Shadowstep, Shadow Twin | V20 p.191 | Kept. The Darkness Within now pours from the caster's mouth and heals half of what it drains (V20: "one-half"). |
+| Oubliette, Ahriman's Demesne | V20 p.192 | Kept. |
+| Shadow Perspective | LotC p.124 | Kept and reworked: the book says the caster does not feel attacks on her body, so the original's damage snap-back is now off by default (`returnOnDamage`). |
+| Shadow Lair | LotC p.124 | Kept and reworked: the book's lair is a void outside existence where the caster "can't see anything outside the void", entered mid-Shadowstep. The original's floor-level camera that watched the world was replaced with a black void. You emerge at the marked shadow (E) or where you entered (Backspace). |
+| Shadow Watchtower | LotC p.124 | Kept and reworked: the book describes merging with a shadow (almost indestructible, seen only as an indistinct shadow), with shifts between shadowed areas. The fly-cam and see-through-walls outlines are gone because the book doesn't describe them. |
+| **Shadow Steed** | **Not in either book** | **Removed entirely** (file, config block, icon, menu entry). It was also the power that used the RDR2 horse model. |
+
+Combination Disciplines with Obtenebration in LotC (p.124-125, p.270):
+
+| Combination | Outcome |
+|---|---|
+| Armor of the Abyss (Obtenebration 3, Fortitude 3) | Added. |
+| Fear of the Dark (Presence 2, Obtenebration 2) | Added. |
+| Shroud of Absence (Obfuscate 3, Obtenebration 3) | Added. |
+| Shadow Mark (Dominate 3, Obtenebration 6) | Added. The book marks Dominated minions. This resource has no Dominate, so any targeted person can be marked. |
+| Bagman's Shelter (Obtenebration 2, Fortitude 3, Caitiff appendix) | **Not added**: it only works while the vampire sleeps through the day and protects against sunlight, and GTA has neither, so it would have no visible effect. |
+
+The Abyss Mysticism rituals (LotC p.125-126) are rituals, not Obtenebration powers or combinations, and were left out.
+
+See README.md for the new architecture and TESTING.md for the in-game checklist.

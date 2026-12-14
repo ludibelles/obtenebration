@@ -1,304 +1,434 @@
 -- server/main.lua
--- Entry point: power registration, event handler, exports, dev/test commands.
+-- Server authority: who may cast what, cooldowns, blood, validation of client data,
+-- targeted relay of visuals to nearby players, and routing of damage/control actions
+-- to the machine that owns the victim.
+--
+-- Protocol (client -> server):
+--   obt:hello                          client ready; server answers with perms + blood
+--   obt:req    (seq, id, payload)      request activation; answered with obt:res
+--   obt:stop   (id, reason)            caster stopped a power
+--   obt:relay  (id, phase, data)       ask server to forward a visual phase to nearby players
+--   obt:act    (ref, action, params)   apply an action to a ped/player the caster does not own
+--   obt:freed  (casterSid, tag)        a victim broke free (Arms of the Abyss)
+--   obt:markpos (seq, ref)             Shadow Mark: current position of the marked ped
+-- (server -> client):
+--   obt:res, obt:forceStop, obt:rfx, obt:act, obt:freed, obt:blood, obt:perms, obt:markpos
 
--- Registry populated by each server/powers/*.lua file
-local PowerHandlers = {}
+local SEC = Config.Security
 
-function RegisterObtPower(name, handler)
-    PowerHandlers[name] = handler
-    if Config.Debug then
-        print(('[Obtenebration] Registered power: %s'):format(name))
+-------------------------------------------------------------------------------
+-- Permissions
+-------------------------------------------------------------------------------
+local function IsDev(src)
+    if Config.DevMode then return true end
+    return IsPlayerAceAllowed(src, Config.Access.devAce)
+end
+
+local function CanUse(src, id)
+    if Obt.IsDisabled(id) then return false, 'disabled' end
+    if Config.DevMode or Config.Access.mode ~= 'ace' then return true end
+    if IsPlayerAceAllowed(src, 'obtenebration.use') or IsPlayerAceAllowed(src, 'obtenebration.power.' .. id) then
+        return true
+    end
+    return false, 'no_permission'
+end
+
+local function PlayerPos(src)
+    local ped = GetPlayerPed(src)
+    if not ped or ped == 0 or not DoesEntityExist(ped) then return nil end
+    return GetEntityCoords(ped)
+end
+
+local function SendBlood(src)
+    if not Config.UseBlood then return end
+    local p = State.Get(src)
+    TriggerClientEvent('obt:blood', src, p.blood, Config.Blood.max)
+end
+
+RegisterNetEvent('obt:hello', function()
+    local src = source
+    State.Get(src)
+    TriggerClientEvent('obt:perms', src, { dev = IsDev(src), devMode = Config.DevMode })
+    SendBlood(src)
+end)
+
+-------------------------------------------------------------------------------
+-- Relay helpers (never broadcast to -1: only players near the caster)
+-------------------------------------------------------------------------------
+local function NearbyPlayers(src, radius)
+    local out = {}
+    local pos = PlayerPos(src)
+    if not pos then return out end
+    for _, sidStr in ipairs(GetPlayers()) do
+        local sid = tonumber(sidStr)
+        if sid and sid ~= src then
+            local other = PlayerPos(sid)
+            if other and #(other - pos) <= radius then out[#out + 1] = sid end
+        end
+    end
+    return out
+end
+
+local function SendRelay(src, id, phase, data, a)
+    for _, sid in ipairs(NearbyPlayers(src, Config.Sync.radius)) do
+        -- a late arrival that never saw 'start' gets it first so the visual can be built
+        if a and a.startData and not a.audience[sid] and phase ~= 'start' then
+            TriggerClientEvent('obt:rfx', sid, src, id, 'start', a.startData)
+            a.audience[sid] = true
+        end
+        TriggerClientEvent('obt:rfx', sid, src, id, phase, data)
+        if a then a.audience[sid] = true end
     end
 end
 
--- ─── Activation Event ───────────────────────────────────────────────────────────
-
-RegisterNetEvent('obtenebration:activate', true)
-AddEventHandler('obtenebration:activate', function(powerName, args)
-    local src = source
-    local handler = PowerHandlers[powerName]
-
-    if not handler then
-        TriggerClientEvent('obtenebration:result', src, {
-            ok = false, power = powerName, reason = 'unknown_power'
-        })
-        return
+-------------------------------------------------------------------------------
+-- Ending a power (client stop, expiry, drop, admin)
+-------------------------------------------------------------------------------
+local function ReleaseHolds(src, filterTag)
+    local p = State.Get(src)
+    for key, h in pairs(p.holds) do
+        if not filterTag or (h.tag and h.tag:find(filterTag, 1, true)) then
+            local ref = h.ref
+            if ref.sid and GetPlayerName(ref.sid) then
+                TriggerClientEvent('obt:act', ref.sid, nil, 'release', { tag = h.tag }, src)
+            elseif ref.net then
+                local ent = NetworkGetEntityFromNetworkId(ref.net)
+                if ent and ent ~= 0 and DoesEntityExist(ent) then
+                    local owner = NetworkGetEntityOwner(ent)
+                    if owner and owner > 0 then
+                        TriggerClientEvent('obt:act', owner, ref.net, 'release', { tag = h.tag }, src)
+                    end
+                end
+            end
+            p.holds[key] = nil
+        end
     end
-
-    local result = handler(src, args or {})
-    result.power  = powerName
-
-    TriggerClientEvent('obtenebration:result', src, result)
-
-    if Config.Debug then
-        print(('[Obtenebration] %s activated %s → ok=%s success=%s botch=%s'):
-            format(tostring(src), powerName, tostring(result.ok),
-                   tostring(result.success), tostring(result.botch)))
-    end
-end)
-
--- ─── Deactivation Event ───────────────────────────────────────────────────────
-
-RegisterNetEvent('obtenebration:deactivate', true)
-AddEventHandler('obtenebration:deactivate', function(powerName)
-    local src = source
-    State.ClearActivePower(src, powerName)
-    TriggerClientEvent('obtenebration:deactivated', src, powerName)
-end)
-
--- ─── Exports ─────────────────────────────────────────────────────────────────
-
-exports('HasShadowPlay',     function(src) return State.IsActivePower(src, 'ShadowPlay')      end)
-exports('HasShroudOfNight',  function(src) return State.IsActivePower(src, 'ShroudOfNight')   end)
-exports('HasArmsOfAbyss',    function(src) return State.IsActivePower(src, 'ArmsOfAbyss')     end)
-exports('IsBlackMetamorphosis', function(src) return State.IsActivePower(src, 'BlackMetamorphosis') end)
-exports('IsInTenebrousForm', function(src) return State.IsActivePower(src, 'TenebrousForm')   end)
-exports('IsInShadowLair',    function(src) return State.IsActivePower(src, 'ShadowLair')      end)
-exports('HasShadowTwin',     function(src) return State.IsActivePower(src, 'ShadowTwin')      end)
-exports('HasOubliette',      function(src, target)
-    local data = State.GetActivePowerData(src, 'Oubliette')
-    if not data then return false end
-    return data.extra.target == target
-end)
-exports('IsInShadowWatchtower', function(src) return State.IsActivePower(src, 'ShadowWatchtower') end)
-
-exports('GetActivePowers',   function(src) return State.GetAllActivePowers(src) end)
-
-exports('GetPowerDuration',  function(src, power)
-    return State.GetPowerTimeRemaining(src, power)
-end)
-
-exports('GetObtenebrRating', function(src)
-    return Bridge.GetObtenebrRating(src)
-end)
-
--- ─── Dev / Test Commands ────────────────────────────────────────────────────────
---
--- All commands require the ACE permission `command.<name>`.
--- Grant via server.cfg:  add_ace group.admin command.obt_test allow
---                        add_ace group.admin command.obt_powers allow
---                        add_ace group.admin command.obt_grant allow
---                        add_ace group.admin command.obt_deactivate allow
---                        add_ace group.admin command.obt_state allow
---
--- obt_test bypasses ALL resource checks (blood, WP, cooldown, dot rating)
--- so any power can be tested immediately regardless of character state.
--- ───────────────────────────────────────────────────────────────────────────
-
--- Build sensible default args for powers that need them.
-local function BuildTestArgs(src, power, cmdArgs)
-    local ped    = GetPlayerPed(src)
-    local coords = GetEntityCoords(ped)
-    local extra  = {}
-    -- cmdArgs[2] = optional target src, cmdArgs[3..] = optional x y z offsets
-    local targetSrc = tonumber(cmdArgs[2]) or src
-
-    if power == 'ShroudOfNight' then
-        -- Place cloud 4 m in front of the caster
-        extra = { x = coords.x + 4.0, y = coords.y, z = coords.z }
-    elseif power == 'DarknessWithin' then
-        extra = { target = targetSrc }
-    elseif power == 'ShadowPerspective' then
-        -- Shift 1 sense to a point 10 m ahead
-        extra = { senses = 1, tx = coords.x + 10.0, ty = coords.y, tz = coords.z, unseen = false }
-    elseif power == 'ShadowSteed' then
-        extra = {}
-    elseif power == 'Shadowstep' then
-        -- Step 10 m forward
-        extra = { x = coords.x + 10.0, y = coords.y, z = coords.z }
-    elseif power == 'ShadowstepPull' then
-        extra = { target = targetSrc, x = coords.x + 10.0, y = coords.y, z = coords.z }
-    elseif power == 'ShadowLair' then
-        extra = { companions = {} }
-    elseif power == 'Oubliette' then
-        extra = { target = targetSrc }
-    end
-    return extra
 end
 
--- ── /obt_test <power> [targetSrc] ───────────────────────────────────────
--- Activates a power, bypassing blood/WP costs, cooldowns and dot checks.
--- Works for both in-game players and the server console (src == 0 prints only).
-RegisterCommand('obt_test', function(src, args)
-    local power = args[1]
-    if not power then
-        local list = {}
-        for k in pairs(PowerHandlers) do list[#list+1] = k end
-        table.sort(list)
-        print('[Obtenebration] Usage: /obt_test <power> [targetSrc]')
-        print('[Obtenebration] Powers: ' .. table.concat(list, ', '))
-        if src ~= 0 then
-            Bridge.Notify(src, 'Usage: /obt_test <power> [targetSrc]', 'info')
+local function EndPower(src, id, reason)
+    local p = State.Get(src)
+    local a = p.active[id]
+    if not a then return end
+    p.active[id] = nil
+    p.lastCast = State.Now()
+    for sid in pairs(a.audience) do
+        if GetPlayerName(sid) then TriggerClientEvent('obt:rfx', sid, src, id, 'stop', {}) end
+    end
+    -- safety: anything this power froze/grabbed is let go (victim clients also time out on their own)
+    ReleaseHolds(src, id)
+    Obt.Hook('onDeactivate', { side = 'server', source = src, id = id, reason = reason })
+end
+
+-------------------------------------------------------------------------------
+-- Activation request
+-------------------------------------------------------------------------------
+RegisterNetEvent('obt:req', function(seq, id, payload)
+    local src = source
+    if type(seq) ~= 'number' then return end
+    local function deny(reason, extra)
+        TriggerClientEvent('obt:res', src, seq, false, { reason = reason, extra = extra })
+    end
+
+    if not Obt.ValidId(id) then return deny('unknown_power') end
+    local allowed, why = CanUse(src, id)
+    if not allowed then return deny(why) end
+
+    local p = State.Get(src)
+    local cdLeft = State.CooldownLeft(src, id)
+    if cdLeft > 0 then return deny('cooldown', math.ceil(cdLeft)) end
+
+    local cost = Obt.BloodCost(id)
+    if cost > 0 and p.blood < cost then return deny('blood', cost) end
+
+    local pos = PlayerPos(src)
+    if not pos then return deny('no_ped') end
+
+    payload = type(payload) == 'table' and payload or {}
+    local cfg   = Obt.PowerCfg(id)
+    local range = (tonumber(cfg.range) or 50.0) + SEC.rangeTolerance
+    local out   = {}
+
+    -- Aim point: clamped to range instead of rejected (latency friendly).
+    local c = Obt.V3(payload.coords)
+    if c then
+        local d = #(c - pos)
+        if d > range and d > 0.001 then c = pos + (c - pos) / d * range end
+        out.coords = Obt.T3(c)
+    end
+
+    -- Target: must exist and be in range.
+    if type(payload.target) == 'table' then
+        local t = payload.target
+        if t.sid then
+            local sid = tonumber(t.sid)
+            if not sid or sid == src or not GetPlayerName(sid) then return deny('invalid_target') end
+            local tp = PlayerPos(sid)
+            if not tp or #(tp - pos) > range then return deny('out_of_range') end
+            out.target = { sid = sid }
+        elseif t.net then
+            local net = tonumber(t.net)
+            local ent = net and NetworkGetEntityFromNetworkId(net) or 0
+            if not ent or ent == 0 or not DoesEntityExist(ent) then return deny('invalid_target') end
+            if #(GetEntityCoords(ent) - pos) > range then return deny('out_of_range') end
+            out.target = { net = net }
+        elseif t.loc then
+            -- a client-local (non-networked) ped: only that client can see it, nothing to verify
+            out.target = { loc = true }
         end
-        return
     end
 
-    local target = tonumber(args[2]) or src
-    if target == 0 then
-        print('[Obtenebration] /obt_test requires an in-game player (src cannot be 0).') return
+    if Obt.Hook('onActivate', { side = 'server', source = src, id = id, data = out }) == false then
+        return deny('vetoed')
     end
 
-    local handler = PowerHandlers[power]
-    if not handler then
-        print(('[Obtenebration] Unknown power "%s". Use /obt_powers to list all.'):format(power))
-        if src ~= 0 then Bridge.Notify(src, 'Unknown power: ' .. power, 'error') end
-        return
+    -- Commit.
+    if cost > 0 then
+        p.blood = p.blood - cost
+        SendBlood(src)
+    end
+    local cd = Obt.Cooldown(id)
+    if cd > 0 then p.cd[id] = State.Now() + cd end
+    p.lastCast = State.Now()
+
+    if p.active[id] then EndPower(src, id, 'restart') end
+    local dur = tonumber(cfg.duration) or 0
+    local expires
+    if payload.instant then
+        expires = State.Now() + 20.0            -- instant powers: short grace for their actions
+    elseif dur > 0 then
+        expires = State.Now() + dur + 3.0       -- client ends first; server is the safety net
+    end
+    p.active[id] = { since = State.Now(), expires = expires, audience = {}, startData = nil }
+
+    TriggerClientEvent('obt:res', src, seq, true, { data = out, cd = cd, blood = p.blood })
+end)
+
+RegisterNetEvent('obt:stop', function(id, reason)
+    local src = source
+    if not Obt.ValidId(id) then return end
+    EndPower(src, id, type(reason) == 'string' and reason:sub(1, 24) or 'client')
+end)
+
+-------------------------------------------------------------------------------
+-- Visual relay
+-------------------------------------------------------------------------------
+RegisterNetEvent('obt:relay', function(id, phase, data)
+    local src = source
+    if not Obt.ValidId(id) or type(phase) ~= 'string' or #phase > 24 then return end
+    if phase == 'stop' then return end                     -- stops are sent by EndPower only
+    if not State.Rate(src, 'relay', SEC.relaysPerSec) then return end
+    local p = State.Get(src)
+    local a = p.active[id]
+    if not a and not State.RecentlyCasting(src) then return end
+    data = type(data) == 'table' and data or {}
+    if a and phase == 'start' then a.startData = data end
+    SendRelay(src, id, phase, data, a)
+end)
+
+-------------------------------------------------------------------------------
+-- Actions on peds the caster does not own (damage, freeze, pull...)
+-------------------------------------------------------------------------------
+local num = function(v, lo, hi, def)
+    v = tonumber(v)
+    if not v then return def end
+    return Obt.Clamp(v, lo, hi)
+end
+
+local SANITIZE = {
+    damage  = function(p) return { amt = num(p.amt, 0, SEC.maxDamage, 0), ragdoll = num(p.ragdoll, 0, 5000, 0) } end,
+    blast   = function(p) return { amt = num(p.amt, 0, SEC.maxDamage, 0), force = num(p.force, 0, 40, 10), from = Obt.T3(Obt.V3(p.from)) } end,
+    vblast  = function(p) return { amt = num(p.amt, 0, 1000, 0), force = num(p.force, 0, 40, 10), from = Obt.T3(Obt.V3(p.from)) } end,
+    freeze  = function(p) return { dur = num(p.dur, 0.5, SEC.maxHoldSeconds, 5), dps = num(p.dps, 0, 50, 0), tag = tostring(p.tag or ''):sub(1, 40), kind = tostring(p.kind or 'freeze'):sub(1, 16), tc = p.tc and tostring(p.tc):sub(1, 40) or nil } end,
+    grab    = function(p) return { dur = num(p.dur, 0.5, SEC.maxHoldSeconds, 5), dps = num(p.dps, 0, 50, 0), tag = tostring(p.tag or ''):sub(1, 40), taps = num(p.taps, 1, 60, 12) } end,
+    release = function(p) return { tag = tostring(p.tag or ''):sub(1, 40) } end,
+    pull    = function(p) return { to = Obt.T3(Obt.V3(p.to)) } end,
+    flee    = function(p) return { ms = num(p.ms, 500, 20000, 6000) } end,
+    blind   = function(p) return { dur = num(p.dur, 0.5, 15, 2), acc = num(p.acc, 0, 100, 5) } end,
+    terror  = function(p) return { dur = num(p.dur, 1, 20, 8) } end,
+}
+
+RegisterNetEvent('obt:act', function(ref, action, params)
+    local src = source
+    local fn = SANITIZE[action]
+    if not fn or type(ref) ~= 'table' then return end
+    if not State.Rate(src, 'act', SEC.actionsPerSec) then return end
+    if not State.RecentlyCasting(src) then return end
+    params = fn(type(params) == 'table' and params or {})
+
+    local pos = PlayerPos(src)
+    if not pos then return end
+
+    -- pull destinations must be near the caster
+    if action == 'pull' then
+        local to = Obt.V3(params.to)
+        if not to or #(to - pos) > 10.0 then return end
     end
 
-    -- ── Temporarily override bridge + state to bypass all resource checks ──
-    local origFns = {
-        SpendBloodPoints  = Bridge.SpendBloodPoints,
-        SpendWillpower    = Bridge.SpendWillpower,
-        GetObtenebrRating = Bridge.GetObtenebrRating,
-        GetBloodPoints    = Bridge.GetBloodPoints,
-        GetMaxBloodPoints = Bridge.GetMaxBloodPoints,
-        GetWillpower      = Bridge.GetWillpower,
-        IsOnCooldown      = State.IsOnCooldown,
-    }
-
-    Bridge.SpendBloodPoints  = function() return true end
-    Bridge.SpendWillpower    = function() return true end
-    Bridge.GetObtenebrRating = function() return 9    end
-    Bridge.GetBloodPoints    = function() return 50   end
-    Bridge.GetMaxBloodPoints = function() return 50   end
-    Bridge.GetWillpower      = function() return 10, 10 end
-    State.IsOnCooldown       = function() return false end
-
-    local testArgs = BuildTestArgs(target, power, args)
-    local ok, result = pcall(handler, target, testArgs)
-
-    -- Restore originals immediately
-    Bridge.SpendBloodPoints  = origFns.SpendBloodPoints
-    Bridge.SpendWillpower    = origFns.SpendWillpower
-    Bridge.GetObtenebrRating = origFns.GetObtenebrRating
-    Bridge.GetBloodPoints    = origFns.GetBloodPoints
-    Bridge.GetMaxBloodPoints = origFns.GetMaxBloodPoints
-    Bridge.GetWillpower      = origFns.GetWillpower
-    State.IsOnCooldown       = origFns.IsOnCooldown
-
-    if not ok then
-        print(('[Obtenebration:Test] Error in %s: %s'):format(power, tostring(result)))
-        if src ~= 0 then Bridge.Notify(src, 'Test error: ' .. tostring(result), 'error') end
-        return
-    end
-
-    result.power = power
-    TriggerClientEvent('obtenebration:result', target, result)
-
-    local status = result.botch and 'BOTCH'
-               or (not result.success and 'FAILED')
-               or 'SUCCESS'
-    print(('[Obtenebration:Test] %s → %s (src=%d)'):format(power, status, target))
-    if result.roll then
-        local r = result.roll
-        print(('  Pool %d / Diff %d → %d success(es), %d one(s)%s'):
-            format(r.pool, r.difficulty, r.successes, r.ones,
-                   r.botch and ' [BOTCH]' or ''))
-    end
-    if src ~= 0 then
-        Bridge.Notify(src, ('[Test] %s: %s'):format(power, status),
-            result.botch and 'error' or (result.success and 'success' or 'warning'))
-    end
-end, true)
-
--- ── /obt_deactivate <power> [src] ────────────────────────────────────
--- Force-deactivates a power for a player (useful for cleanup after testing).
-RegisterCommand('obt_deactivate', function(src, args)
-    local power  = args[1]
-    local target = tonumber(args[2]) or src
-    if target == 0 then
-        print('[Obtenebration] /obt_deactivate requires an in-game player.') return
-    end
-    if not power then
-        if src ~= 0 then
-            Bridge.Notify(src, 'Usage: /obt_deactivate <power> [src]', 'info')
+    local targetSid, targetNet
+    if ref.sid then
+        targetSid = tonumber(ref.sid)
+        if not targetSid or not GetPlayerName(targetSid) then return end
+        local tp = PlayerPos(targetSid)
+        if not tp or #(tp - pos) > SEC.maxActionRange then return end
+        TriggerClientEvent('obt:act', targetSid, nil, action, params, src)
+    elseif ref.net then
+        targetNet = tonumber(ref.net)
+        local ent = targetNet and NetworkGetEntityFromNetworkId(targetNet) or 0
+        if not ent or ent == 0 or not DoesEntityExist(ent) then return end
+        if #(GetEntityCoords(ent) - pos) > SEC.maxActionRange then return end
+        local owner = NetworkGetEntityOwner(ent)
+        if not owner or owner <= 0 then return end
+        if GetPlayerPed(owner) == ent then
+            targetSid = owner
+            TriggerClientEvent('obt:act', owner, nil, action, params, src)
+        else
+            TriggerClientEvent('obt:act', owner, targetNet, action, params, src)
         end
-        return
-    end
-    State.ClearActivePower(target, power)
-    TriggerClientEvent('obtenebration:deactivated', target, power)
-    print(('[Obtenebration] Deactivated %s for src %d'):format(power, target))
-    if src ~= 0 then
-        Bridge.Notify(src, ('Deactivated %s for %d'):format(power, target), 'info')
-    end
-end, true)
-
--- ── /obt_deactivate_all [src] ────────────────────────────────────────
--- Clears ALL active powers for a player in one shot.
-RegisterCommand('obt_deactivate_all', function(src, args)
-    local target = tonumber(args[1]) or src
-    if target == 0 then
-        print('[Obtenebration] /obt_deactivate_all requires an in-game player.') return
-    end
-    local active = State.GetAllActivePowers(target)
-    local count  = 0
-    for power in pairs(active) do
-        State.ClearActivePower(target, power)
-        TriggerClientEvent('obtenebration:deactivated', target, power)
-        count = count + 1
-    end
-    State.ClearPlayer(target)  -- also wipe cooldowns
-    print(('[Obtenebration] Cleared %d active power(s) for src %d'):format(count, target))
-    if src ~= 0 then
-        Bridge.Notify(src, ('Cleared %d active power(s).'):format(count), 'info')
-    end
-end, true)
-
--- ── /obt_powers ────────────────────────────────────────────────────────────
--- Lists all registered powers with their dot cost.
-RegisterCommand('obt_powers', function(src, args)
-    local list = {}
-    for id, cfg in pairs(Config.Powers) do
-        list[#list+1] = { id = id, dots = cfg.dots or 0 }
-    end
-    table.sort(list, function(a, b) return a.dots < b.dots end)
-    local lines = { '[Obtenebration] Registered powers:' }
-    for _, p in ipairs(list) do
-        lines[#lines+1] = ('  %-26s  dots=%d%s'):format(
-            p.id, p.dots,
-            PowerHandlers[p.id] and '' or '  [NO HANDLER]')
-    end
-    -- Also show ShadowstepPull which isn't in Config.Powers
-    if PowerHandlers['ShadowstepPull'] then
-        lines[#lines+1] = '  ShadowstepPull              dots=6'
-    end
-    local out = table.concat(lines, '\n')
-    print(out)
-    if src ~= 0 then
-        Bridge.Notify(src, 'Power list printed to server console.', 'info')
-    end
-end, true)
-
--- ── /obt_grant [src] [dots] ─────────────────────────────────────────
--- Stores a debug dot-rating override in state (stub bridge only).
--- In production, use your character editor to set obtenebration metadata.
-RegisterCommand('obt_grant', function(src, args)
-    local target = tonumber(args[1]) or src
-    if target == 0 then
-        print('[Obtenebration] /obt_grant requires an in-game player.') return
-    end
-    local dots = tonumber(args[2]) or 9
-    State.SetExtra(target, 'debugObtRating', dots)
-    print(('[Obtenebration] Granted %d Obtenebration dots to src %d'):format(dots, target))
-    Bridge.Notify(target, ('Debug: Obtenebration set to %d dots'):format(dots), 'info')
-end, true)
-
--- ── /obt_state [src] ──────────────────────────────────────────────────
--- Prints all active powers and cooldowns for a player.
-RegisterCommand('obt_state', function(src, args)
-    local target = tonumber(args[1]) or src
-    if target == 0 then
-        print('[Obtenebration] /obt_state requires an in-game player.') return
-    end
-    local now    = GetGameTimer() / 1000
-    local active = State.GetAllActivePowers(target)
-    print(('[Obtenebration] State for src %d:'):format(target))
-    if not next(active) then
-        print('  (no active powers)')
     else
-        for k, v in pairs(active) do
-            local rem = v.expiry and math.max(0, v.expiry - now) or 'indefinite'
-            print(('  %-26s  remaining=%s'):format(k, tostring(rem)))
+        return
+    end
+
+    -- remember holds so they are released if the caster drops or the power ends
+    local p = State.Get(src)
+    if action == 'freeze' or action == 'grab' then
+        local key = (targetSid and ('s' .. targetSid) or ('n' .. tostring(targetNet))) .. ':' .. params.tag
+        p.holds[key] = { ref = targetSid and { sid = targetSid } or { net = targetNet }, tag = params.tag }
+    elseif action == 'release' then
+        local key = (targetSid and ('s' .. targetSid) or ('n' .. tostring(targetNet))) .. ':' .. params.tag
+        p.holds[key] = nil
+    end
+end)
+
+-- Shadow Mark: where is the marked ped right now? (OneSync knows positions of entities that
+-- are out of the caster's scope.) Only answered while the caster has Shadow Mark active.
+RegisterNetEvent('obt:markpos', function(seq, ref)
+    local src = source
+    if type(ref) ~= 'table' or not State.IsActive(src, 'ShadowMark') then
+        return TriggerClientEvent('obt:markpos', src, seq, nil)
+    end
+    if not State.Rate(src, 'relay', SEC.relaysPerSec) then return end
+    local ent = 0
+    if ref.sid then
+        local sid = tonumber(ref.sid)
+        if sid and GetPlayerName(sid) then ent = GetPlayerPed(sid) end
+    elseif ref.net then
+        local net = tonumber(ref.net)
+        ent = net and NetworkGetEntityFromNetworkId(net) or 0
+    end
+    if not ent or ent == 0 or not DoesEntityExist(ent) then
+        return TriggerClientEvent('obt:markpos', src, seq, nil)
+    end
+    TriggerClientEvent('obt:markpos', src, seq, Obt.T3(GetEntityCoords(ent)))
+end)
+
+RegisterNetEvent('obt:freed', function(casterSid, tag)
+    local src = source
+    casterSid = tonumber(casterSid)
+    if not casterSid or not GetPlayerName(casterSid) or type(tag) ~= 'string' then return end
+    local p = State.Get(casterSid)
+    p.holds['s' .. src .. ':' .. tag] = nil
+    TriggerClientEvent('obt:freed', casterSid, src, tag)
+end)
+
+-------------------------------------------------------------------------------
+-- Lifecycle: drops, expiry, late-joiner sync, blood regen
+-------------------------------------------------------------------------------
+AddEventHandler('playerDropped', function()
+    local src = source
+    if not State.Exists(src) then return end
+    local p = State.Get(src)
+    for id in pairs(p.active) do EndPower(src, id, 'dropped') end
+    ReleaseHolds(src)
+    State.Clear(src)
+end)
+
+CreateThread(function()
+    local syncTimer = 0
+    while true do
+        Wait(500)
+        local t = State.Now()
+        syncTimer = syncTimer + 0.5
+        for src, p in pairs(State.All()) do
+            if not GetPlayerName(src) then
+                State.Clear(src)
+            else
+                for id, a in pairs(p.active) do
+                    if a.expires and t > a.expires then
+                        TriggerClientEvent('obt:forceStop', src, id, 'expired')
+                        EndPower(src, id, 'expired')
+                    elseif syncTimer >= 2.0 and a.startData then
+                        -- players who walked into range after the power started still get its visuals
+                        for _, sid in ipairs(NearbyPlayers(src, Config.Sync.radius)) do
+                            if not a.audience[sid] then
+                                TriggerClientEvent('obt:rfx', sid, src, id, 'start', a.startData)
+                                a.audience[sid] = true
+                            end
+                        end
+                    end
+                end
+            end
+        end
+        if syncTimer >= 2.0 then syncTimer = 0 end
+    end
+end)
+
+if Config.UseBlood then
+    CreateThread(function()
+        while true do
+            Wait(Config.Blood.regenSeconds * 1000)
+            for src, p in pairs(State.All()) do
+                if p.blood < Config.Blood.max then
+                    p.blood = math.min(Config.Blood.max, p.blood + Config.Blood.regenAmount)
+                    SendBlood(src)
+                end
+            end
+        end
+    end)
+end
+
+-------------------------------------------------------------------------------
+-- Exports (for other resources)
+-------------------------------------------------------------------------------
+exports('IsPowerActive', function(src, id) return State.IsActive(tonumber(src), id) end)
+exports('GetActivePowers', function(src)
+    local out = {}
+    if State.Exists(tonumber(src)) then
+        for id in pairs(State.Get(tonumber(src)).active) do out[#out + 1] = id end
+    end
+    return out
+end)
+exports('GetBlood', function(src) return State.Get(tonumber(src)).blood end)
+exports('SetBlood', function(src, value)
+    src = tonumber(src)
+    local p = State.Get(src)
+    p.blood = Obt.Clamp(math.floor(tonumber(value) or 0), 0, Config.Blood.max)
+    SendBlood(src)
+end)
+exports('StopPower', function(src, id)
+    src = tonumber(src)
+    TriggerClientEvent('obt:forceStop', src, id, 'external')
+    EndPower(src, id, 'external')
+end)
+
+-------------------------------------------------------------------------------
+-- Console / admin command: obt_admin_stop <playerId> [powerId]
+-------------------------------------------------------------------------------
+RegisterCommand('obt_admin_stop', function(src, args)
+    if src ~= 0 and not IsDev(src) then return end
+    local target = tonumber(args[1])
+    if not target or not State.Exists(target) then
+        print('[obtenebration] usage: obt_admin_stop <playerId> [powerId]')
+        return
+    end
+    local p = State.Get(target)
+    for id in pairs(p.active) do
+        if not args[2] or args[2] == id then
+            TriggerClientEvent('obt:forceStop', target, id, 'admin')
+            EndPower(target, id, 'admin')
         end
     end
+    print(('[obtenebration] stopped powers for %d'):format(target))
 end, true)
+
+Obt.Log('info', 'server ready (DevMode=%s, UseBlood=%s). OneSync is required for range validation.',
+    tostring(Config.DevMode), tostring(Config.UseBlood))

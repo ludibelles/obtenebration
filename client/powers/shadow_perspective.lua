@@ -1,47 +1,53 @@
 -- client/powers/shadow_perspective.lua
--- VFX and camera logic for Shadow Perspective (••••• •).
--- Shifts a spectator cam to target coords; does NOT damage/impair caster.
+-- ••••• • Shadow Perspective (Lore of the Clans p.124) – shift your senses from the shadow you
+-- stand in to another shadow in your line of sight, and perceive as if you stood there. The
+-- camera flies to the aimed spot and you look around freely (mouse) in a black-and-white
+-- "shadow sight" grade; your body kneels, frozen and translucent. [E] or [Backspace] returns.
+-- As in the book you do not feel attacks on your body (Config: returnOnDamage = false).
+-- Visible in 10s: camera relocates to the aimed point, the image turns film-noir.
 
-local specCam   = nil
-local handles   = {}
+RegisterPower({
+    id = 'ShadowPerspective', label = 'Shadow Perspective', dots = 6, icon = 'eye',
+    exclusive = 'body',
+    description = 'Shift your senses into a shadow you can see and perceive from there. You will not feel blows to your body. E / Backspace to return.',
+    targeting = 'aim',
 
-local function StopVFX()
-    if specCam then
-        RenderScriptCams(false, true, 500, true, false)
-        DestroyCam(specCam, false)
-        specCam = nil
-    end
-    for _, h in ipairs(handles) do Particles.Stop(h) end
-    handles = {}
-end
+    onStart = function(ctx)
+        local cfg, ped = ctx.cfg, ctx.ped
+        local p = ctx.target.coords + vector3(0.0, 0.0, cfg.height)
+        local rot = GetGameplayCamRot(2)
+        ctx.store.rot = vector3(rot.x, 0.0, rot.z)
+        ctx.store.cam = ctx:cam(Targeting.CreateCam(p, ctx.store.rot, 65.0, 700))
+        ctx.store.pos = p
+        ctx.store.hp = GetEntityHealth(ped)
+        ctx.store.armed = GetGameTimer() + 400     -- ignore the key press that confirmed the target
+        ctx:mods({ freeze = true, alpha = cfg.bodyAlpha, shadeFx = 'wisps' })
+        Act.Anim(ped, 'rcmcollect_paperleadinout@', 'meditiate_idle', 1, -1)
+        ctx:on(function() StopAnimTask(ctx.ped, 'rcmcollect_paperleadinout@', 'meditiate_idle', 2.0) end)
+        ctx:fxAt('mist', ctx.target.coords, 0.8)
+        ctx:tc(cfg.timecycle, 1.0, 0.7)
+        ctx:vignette(0.4)
+        Sfx.Play('camIn')
+        ctx:on(function() Sfx.Play('camOut') end)
+        ctx:hint({ 'Mouse – look around', '[E] / [Backspace] – return to your body' })
+    end,
 
-RegisterObtEffectHandler('ShadowPerspective', function(active, data)
-    if active then
-        local tc = data.targetCoords
-        if not tc then return end
-
-        -- Create a fixed spectator cam at the target shadow
-        specCam = CreateCam('DEFAULT_SCRIPTED_CAMERA', true)
-        SetCamCoord(specCam, tc.x, tc.y, tc.z)
-        SetCamActive(specCam, true)
-        RenderScriptCams(true, true, 500, true, false)
-
-        UIBridge.SetPowerActive('ShadowPerspective', true)
-        if data.allSenses then
-            UIBridge.Toast('Shadow Perspective: All senses shifted. You cannot feel attacks on your body.', 'warning')
-        else
-            UIBridge.Toast(('Shadow Perspective: %d sense(s) shifted.'):format(data.senses or 1), 'info')
+    onTick = function(ctx)
+        local st = ctx.store
+        Targeting.CamControls()
+        st.rot = Targeting.MouseLook(st.rot, 7.0)
+        SetCamRot(st.cam, st.rot.x, 0.0, st.rot.z, 2)
+        SetFocusPosAndVel(st.pos.x, st.pos.y, st.pos.z, 0.0, 0.0, 0.0)
+        HideHudAndRadarThisFrame()
+        if GetGameTimer() > st.armed and Targeting.ExitPressed() then return false end
+        if ctx.cfg.returnOnDamage and GetEntityHealth(ctx.ped) < st.hp - 5 then
+            UI.Toast('Pain drags your sight back to your body!', 'warn')
+            return false
         end
-    else
-        StopVFX()
-        UIBridge.SetPowerActive('ShadowPerspective', false)
-    end
-end)
+    end,
 
-RegisterObtResultHandler('ShadowPerspective', function(result)
-    if not result.success then
-        UIBridge.Toast('Shadow Perspective: No shadow there, blood spent.', 'warning')
-    end
-end)
-
-RegisterObtCleanup('ShadowPerspective', StopVFX)
+    verify = function(ctx)
+        if GetRenderingCam() == -1 then return false, 'scripted camera not rendering' end
+        return true, 'camera projected to target point'
+    end,
+})

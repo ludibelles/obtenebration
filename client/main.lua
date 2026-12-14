@@ -1,221 +1,242 @@
 -- client/main.lua
--- Entry point: keybind, command, NUI callbacks, result dispatch.
+-- Entry point: radial power wheel (F6 / /obt), hotbar keys 1-9, HUD state (active powers,
+-- durations, cooldowns, blood), server handshake and exports.
 
-local menuOpen   = false
-local activePtfx = {}   -- power name -> handle list for per-power cleanup
+local menuOpen = false
+local perms = { dev = Config.DevMode, devMode = Config.DevMode }
+Obt.Perms = perms
 
--- ─── Menu Toggle ────────────────────────────────────────────────────────────
-
-local function BuildPowerList(rating)
-    local list = {}
-    for id, cfg in pairs(Config.Powers) do
-        if cfg.dots and cfg.dots <= rating then
-            list[#list + 1] = {
-                id         = id,
-                dots       = cfg.dots,
-                bloodCost  = cfg.bloodCost or 0,
-                wpCost     = cfg.willpowerCost or 0,
-                rollDiff   = cfg.rollDiff,
-                cooldown   = cfg.cooldown,
-            }
-        end
+-------------------------------------------------------------------------------
+-- Power list for the NUI
+-------------------------------------------------------------------------------
+local function slotOf(id)
+    for i, sid in ipairs(Config.Hotbar.slots or {}) do
+        if sid == id then return i end
     end
-    -- Sort by dots ascending
-    table.sort(list, function(a, b) return a.dots < b.dots end)
+end
+
+local function powerList()
+    local list = {}
+    for _, id in ipairs(Runner.order) do
+        local d = Runner.defs[id]
+        list[#list + 1] = {
+            id = id, label = d.label, dots = d.dots or 1, icon = d.icon or 'wisps', combo = d.combo,
+            desc = d.description or '', slot = Config.Hotbar.enabled and slotOf(id) or nil,
+            targeting = d.targeting, toggle = d.toggle == true, instant = d.instant == true,
+            duration = Obt.PowerCfg(id).duration or 0,
+        }
+    end
     return list
 end
 
-local function OpenMenu()
-    if menuOpen then return end
-    local blood    = Bridge.GetBloodPoints()
-    local maxBlood = Bridge.GetMaxBloodPoints()
-    local wp, maxWp = Bridge.GetWillpower()
-    local rating   = Bridge.GetObtenebrRating()
-    local powers   = BuildPowerList(rating)
-
-    menuOpen = true
-    SetNuiFocus(true, true)
-    UIBridge.SetMenuOpen(true, powers, {
-        rating   = rating,
-        blood    = blood,
-        maxBlood = maxBlood,
-        wp       = wp,
-        maxWp    = maxWp,
+local function sendInit()
+    UI.Send({
+        type = 'init',
+        powers = powerList(),
+        ui = {
+            reducedEffects = Config.UI.reducedEffects, volume = Config.UI.volume,
+            showHotbar = Config.UI.showHotbar and Config.Hotbar.enabled, showTray = Config.UI.showTray,
+            accent = Config.UI.accent, menuKey = Config.Menu.key,
+        },
+        devMode = Config.DevMode, useBlood = Config.UseBlood and not Config.DevMode,
     })
 end
 
-local function CloseMenu()
+-------------------------------------------------------------------------------
+-- HUD state (tray + hotbar + wheel cooldown sweeps)
+-------------------------------------------------------------------------------
+local function buildState()
+    local now = GetGameTimer()
+    local active, cds = {}, {}
+    for id, ctx in pairs(Runner.active) do
+        active[#active + 1] = {
+            id = id, label = ctx.def.label, icon = ctx.def.icon,
+            remaining = ctx.endsAt and math.max(0, ctx.endsAt - now) or nil,
+            duration = ctx.duration > 0 and math.floor(ctx.duration * 1000) or nil,
+            toggle = ctx.def.toggle == true,
+        }
+    end
+    table.sort(active, function(a, b) return a.id < b.id end)
+    for id, untilMs in pairs(Runner.cdUntil) do
+        if untilMs > now then
+            cds[id] = { left = untilMs - now, total = math.floor(Obt.Cooldown(id) * 1000) }
+        end
+    end
+    return { type = 'state', active = active, cooldowns = cds, busy = Runner.busy }
+end
+
+local lastStateJson
+local function pushState(force)
+    local st = buildState()
+    local js = json.encode({ st.active and #st.active, st.busy, next(st.cooldowns) ~= nil })
+    -- send every tick while something is running; otherwise only on change
+    if force or #st.active > 0 or next(st.cooldowns) ~= nil or js ~= lastStateJson then
+        lastStateJson = js
+        UI.Send(st)
+    end
+end
+
+AddEventHandler('obt:stateChanged', function() pushState(true) end)
+
+CreateThread(function()
+    local wasPaused = false
+    while true do
+        Wait(250)
+        pushState(false)
+        local paused = IsPauseMenuActive()
+        if paused ~= wasPaused then
+            wasPaused = paused
+            UI.Send({ type = 'visible', show = not paused })
+        end
+    end
+end)
+
+-------------------------------------------------------------------------------
+-- Radial wheel
+-------------------------------------------------------------------------------
+local function closeMenu()
     if not menuOpen then return end
     menuOpen = false
     SetNuiFocus(false, false)
-    UIBridge.SetMenuOpen(false)
+    UI.Send({ type = 'menu', open = false })
+end
+
+local function openMenu()
+    if menuOpen or IsPauseMenuActive() then return end
+    if IsEntityDead(PlayerPedId()) then
+        UI.Toast('You cannot call the darkness while dead.', 'warn')
+        return
+    end
+    if Targeting.active then Targeting.Cancel() return end
+    menuOpen = true
+    SetNuiFocus(true, true)
+    SetNuiFocusKeepInput(false)
+    local st = buildState()
+    UI.Send({ type = 'menu', open = true, state = st })
 end
 
 RegisterCommand(Config.Menu.command, function()
-    if menuOpen then CloseMenu() else OpenMenu() end
+    if menuOpen then closeMenu() else openMenu() end
 end, false)
+RegisterKeyMapping(Config.Menu.command, 'Obtenebration: power wheel', 'keyboard', Config.Menu.key)
 
-RegisterKeyMapping(Config.Menu.command, 'Open Obtenebration Menu', 'keyboard', Config.Menu.keybind)
-
--- NUI close callback
-RegisterNUICallback('close', function(_, cb)
-    CloseMenu()
-    cb({})
-end)
-
--- NUI power activation callback (from radial wheel click)
 RegisterNUICallback('activate', function(data, cb)
-    CloseMenu()
-    local powerName = data.power
-    local args      = data.args or {}
-    TriggerServerEvent('obtenebration:activate', powerName, args)
     cb({})
+    local id = type(data) == 'table' and data.id
+    closeMenu()
+    if type(id) ~= 'string' or not Runner.defs[id] then return end
+    CreateThread(function()
+        Wait(60) -- let NUI focus release so the first targeting frame sees game input
+        Runner.Activate(id)
+    end)
 end)
 
--- ─── Client Dev Commands ────────────────────────────────────────────────────────
--- These run on the CALLING client and go through normal server validation.
--- They are always registered (unrestricted) so any in-game dev can type them.
--- Use /obt_test (server command) to bypass resource checks.
+RegisterNUICallback('close', function(_, cb)
+    cb({})
+    closeMenu()
+end)
 
--- /obt_activate <power> [args as key=value ...]
--- Examples:
---   /obt_activate ShadowPlay
---   /obt_activate Shadowstep
---   /obt_activate Oubliette target=3
---   /obt_activate ShroudOfNight outsideLoS=true
-RegisterCommand('obt_activate', function(src, args)
-    local power = args[1]
-    if not power then
-        UIBridge.Toast('Usage: /obt_activate <power>', 'info')
-        return
+-- Stop a single active power from the tray (right-click in the wheel)
+RegisterNUICallback('stop', function(data, cb)
+    cb({})
+    local id = type(data) == 'table' and data.id
+    if type(id) == 'string' and Runner.active[id] then Runner.Stop(id, 'toggle') end
+end)
+
+-- Death closes the wheel
+CreateThread(function()
+    while true do
+        Wait(500)
+        if menuOpen and IsEntityDead(PlayerPedId()) then closeMenu() end
+    end
+end)
+
+-------------------------------------------------------------------------------
+-- Hotbar: keys 1-9 (rebindable in Settings > Key Bindings > FiveM)
+-------------------------------------------------------------------------------
+local WEAPON_SLOT_CONTROLS = { 157, 158, 160, 164, 165, 159, 161, 162, 163 }
+
+if Config.Hotbar.enabled then
+    for i = 1, 9 do
+        local cmd = 'obt_slot' .. i
+        RegisterCommand(cmd, function()
+            if menuOpen or IsPauseMenuActive() or IsNuiFocused() then return end
+            local id = Config.Hotbar.slots[i]
+            if id and Runner.defs[id] then Runner.Activate(id) end
+        end, false)
+        RegisterKeyMapping(cmd, ('Obtenebration: hotbar slot %d'):format(i), 'keyboard', tostring(i))
     end
 
-    -- Parse optional key=value pairs from remaining args
-    local extraArgs = {}
-    for i = 2, #args do
-        local k, v = args[i]:match('^(.-)=(.+)$')
-        if k and v then
-            -- Coerce value types
-            if v == 'true'  then v = true
-            elseif v == 'false' then v = false
-            elseif tonumber(v) then v = tonumber(v)
+    if Config.Hotbar.blockWeaponKeys then
+        CreateThread(function()
+            while true do
+                for _, c in ipairs(WEAPON_SLOT_CONTROLS) do DisableControlAction(0, c, true) end
+                Wait(0)
             end
-            extraArgs[k] = v
-        end
+        end)
     end
+end
 
-    TriggerServerEvent('obtenebration:activate', power, extraArgs)
+-------------------------------------------------------------------------------
+-- Always-available emergency stop
+-------------------------------------------------------------------------------
+RegisterCommand('obt_stop', function()
+    Runner.StopAll('command')
+    Act.ReleaseAll()
+    Remote.StopAll()
+    Screen.ResetAll()
+    Mods.Reset()
+    UI.Channel(false)
+    UI.Struggle(false)
+    UI.Prompt(nil)
+    UI.Reticle(false)
+    if IsScreenFadedOut() or IsScreenFadingOut() then DoScreenFadeIn(200) end
+    if GetRenderingCam() ~= -1 then RenderScriptCams(false, false, 0, true, false) end
+    ClearFocus()
+    UI.Toast('All Obtenebration effects stopped.', 'info')
 end, false)
 
--- /obt_deactivate <power>  (client-side convenience; asks server to clear the power)
-RegisterCommand('obt_client_deactivate', function(src, args)
-    local power = args[1]
-    if not power then
-        UIBridge.Toast('Usage: /obt_client_deactivate <power>', 'info')
-        return
-    end
-    TriggerServerEvent('obtenebration:deactivate', power)
-end, false)
+-------------------------------------------------------------------------------
+-- Server handshake: permissions and blood
+-------------------------------------------------------------------------------
+RegisterNetEvent('obt:perms', function(p)
+    if type(p) ~= 'table' then return end
+    perms.dev = p.dev == true
+    perms.devMode = p.devMode == true
+    UI.Send({ type = 'perms', dev = perms.dev })
+end)
 
--- ─── Result Handler ───────────────────────────────────────────────────────────
+RegisterNetEvent('obt:blood', function(cur, max)
+    Runner.blood = cur
+    if Config.UseBlood and not Config.DevMode then UI.Blood(cur, max) end
+end)
 
-local resultHandlers = {}  -- registered by client/powers/*.lua
-
-function RegisterObtResultHandler(power, fn)
-    resultHandlers[power] = fn
+local function hello()
+    sendInit()
+    TriggerServerEvent('obt:hello')
 end
 
-RegisterNetEvent('obtenebration:result', true)
-AddEventHandler('obtenebration:result', function(result)
-    local power = result.power
-
-    -- Show dice roll if applicable
-    if result.roll then
-        UIBridge.ShowRoll(power, result.roll)
-    end
-
-    -- Handle error reasons
-    if not result.ok then
-        local msgs = {
-            insufficient_dots      = 'Insufficient Obtenebration rating.',
-            insufficient_blood     = 'Not enough blood.',
-            insufficient_willpower = 'Not enough Willpower.',
-            cooldown               = 'Power is on cooldown.',
-            already_active         = 'Power is already active.',
-            invalid_target         = 'Invalid target.',
-            out_of_range           = 'Target out of range.',
-            unknown_power          = 'Unknown power.',
-        }
-        UIBridge.Toast(msgs[result.reason] or ('Error: ' .. tostring(result.reason)), 'error')
-        return
-    end
-
-    if result.botch then
-        UIBridge.Toast(power .. ': Botch!', 'error')
-    elseif not result.success then
-        UIBridge.Toast(power .. ': Failed.', 'warning')
-    end
-
-    local handler = resultHandlers[power]
-    if handler then
-        handler(result)
-    end
+AddEventHandler('obt:uiReady', hello)
+CreateThread(function()
+    -- powers register as their files load; wait one tick so all are in before the first init
+    Wait(500)
+    hello()
 end)
 
--- ─── Effect Handler (from other clients / server broadcast) ───────────────────
-
-local effectHandlers = {}  -- registered by client/powers/*.lua
-
-function RegisterObtEffectHandler(power, fn)
-    effectHandlers[power] = fn
-end
-
-RegisterNetEvent('obtenebration:effect', true)
-AddEventHandler('obtenebration:effect', function(power, active, data)
-    local handler = effectHandlers[power]
-    if handler then
-        handler(active, data or {})
-    end
+AddEventHandler('onResourceStop', function(res)
+    if res ~= Obt.Resource then return end
+    if menuOpen then SetNuiFocus(false, false) end
 end)
 
--- ─── Deactivation ───────────────────────────────────────────────────────────
-
-local powerCleanup = {}  -- power name -> cleanup function
-
-function RegisterObtCleanup(power, fn)
-    powerCleanup[power] = fn
-end
-
-RegisterNetEvent('obtenebration:deactivated', true)
-AddEventHandler('obtenebration:deactivated', function(power)
-    UIBridge.SetPowerActive(power, false)
-    local fn = powerCleanup[power]
-    if fn then fn() end
-end)
-
--- ─── Courage / Rötschreck Checks ───────────────────────────────────────────
--- These arrive from Bridge.TriggerCourageRoll / TriggerRotschreck.
--- The stub shows a UI toast; replace with your framework's courage/frenzy system.
-
-RegisterNetEvent('obtenebration:courageCheck', true)
-AddEventHandler('obtenebration:courageCheck', function(diff, context)
-    -- Stub: show a toast. Your framework should intercept this and roll dice.
-    UIBridge.Toast(('Courage check! Difficulty %d (%s)'):format(diff, context), 'warning')
-end)
-
-RegisterNetEvent('obtenebration:rotschreckCheck', true)
-AddEventHandler('obtenebration:rotschreckCheck', function(diff, context)
-    UIBridge.Toast(('R\195\182tschreck! Difficulty %d (%s)'):format(diff, context), 'error')
-end)
-
--- ─── Resource Cleanup ──────────────────────────────────────────────────────────
-
-AddEventHandler('onClientResourceStop', function(res)
-    if res == GetCurrentResourceName() then
-        for _, fn in pairs(powerCleanup) do
-            pcall(fn)
-        end
-        Particles.StopAll()
-        CloseMenu()
-    end
+-------------------------------------------------------------------------------
+-- Exports (optional integration; nothing requires them)
+-------------------------------------------------------------------------------
+exports('Activate', function(id) return Runner.Activate(id) end)
+exports('Stop', function(id) Runner.Stop(id, 'export') end)
+exports('StopAll', function() Runner.StopAll('export') end)
+exports('IsActive', function(id) return Runner.active[id] ~= nil end)
+exports('GetActive', function()
+    local out = {}
+    for id in pairs(Runner.active) do out[#out + 1] = id end
+    return out
 end)

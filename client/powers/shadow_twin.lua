@@ -1,69 +1,106 @@
 -- client/powers/shadow_twin.lua
--- VFX for Shadow Twin (••••• ••).
--- Animates a copy of the caster's shadow as a separate ped.
+-- ••••• •• Shadow Twin – a translucent, charred clone of you steps out of your shadow. It
+-- follows you, attacks whatever you aim at (free-aim at a ped), and defends you. If it dies, the
+-- backlash hurts you.
+-- Visible in 10s: a dark copy of you appears beside you with a black aura and follows you;
+-- aim at the /obt_tp dummy and the twin charges it.
 
-local twinPed  = nil
-local handles  = {}
+RegisterPower({
+    id = 'ShadowTwin', label = 'Shadow Twin', dots = 7, icon = 'twin', toggle = true,
+    description = 'A living shadow-copy of you fights at your side. Aim at someone to send it after them.',
+    targeting = 'none',
 
-local function StopVFX()
-    if twinPed and DoesEntityExist(twinPed) then
-        DeleteEntity(twinPed)
-    end
-    twinPed = nil
-    for _, h in ipairs(handles) do Particles.Stop(h) end
-    handles = {}
-end
+    onStart = function(ctx)
+        local cfg, ped = ctx.cfg, ctx.ped
+        local at = GetOffsetFromEntityInWorldCoords(ped, 1.3, -0.6, 0.0)
+        ctx:burst('burst', at, 1.0)
+        local twin = ClonePed(ped, true, false, true)
+        if not twin or twin == 0 or not DoesEntityExist(twin) then error('ClonePed failed') end
+        ctx:entity(twin)
+        ctx.store.twin = twin
+        SetEntityCoords(twin, at.x, at.y, at.z - 0.95, false, false, false, false)
+        SetEntityHeading(twin, GetEntityHeading(ped))
 
-local function SpawnTwin(coords, stats)
-    local ped     = PlayerPedId()
-    local model   = GetEntityModel(ped)
-    RequestModel(model)
-    local t = GetGameTimer()
-    while not HasModelLoaded(model) do
-        if GetGameTimer() - t > 5000 then return end
-        Wait(50)
-    end
-    twinPed = CreatePed(4, model,
-        coords.x + 1.0, coords.y, coords.z, GetEntityHeading(ped), true, true)
-    -- Make twin jet-black and partially transparent
-    SetEntityAlpha(twinPed, 180, false)
-    for ci = 0, 11 do
-        SetPedComponentVariation(twinPed, ci, 0, 0, 2)
-    end
-    SetPedCanBeDraggedOut(twinPed, false)
-    SetModelAsNoLongerNeeded(model)
+        SetEntityMaxHealth(twin, 100 + cfg.health)
+        SetEntityHealth(twin, 100 + cfg.health)
+        SetPedRelationshipGroupHash(twin, GetPedRelationshipGroupHash(ped))
+        SetPedAsGroupMember(twin, GetPlayerGroup(PlayerId()))
+        SetPedNeverLeavesGroup(twin, true)
+        local w = GetHashKey(cfg.weapon)
+        GiveWeaponToPed(twin, w, 1, false, true)
+        SetPedAccuracy(twin, cfg.accuracy)
+        SetPedCombatAbility(twin, 2)
+        SetPedCombatAttributes(twin, 46, true)   -- always fight
+        SetPedCombatAttributes(twin, 5, true)    -- fight armed peds when unarmed
+        SetPedFleeAttributes(twin, 0, false)
+        SetPedDropsWeaponsWhenDead(twin, false)
+        SetPedKeepTask(twin, true)
 
-    local c  = Config.Particles
-    local sm = c.assets.darkSmoke
-    local h = Particles.PlayLooped(sm.asset, sm.effect,
-        { x = coords.x + 1.0, y = coords.y, z = coords.z }, 0.15)
-    if h then handles[#handles+1] = h end
-end
+        Shade.SetEntity(twin, { a = cfg.alpha, s = true, fx = 'aura' })
+        ctx:fxBone('aura', twin, Bones.spine, 0.8)
+        ctx:fxBone('wisp', twin, Bones.lHand, 0.5)
+        ctx:fxBone('wisp', twin, Bones.rHand, 0.5)
+        ctx:on(function()
+            if DoesEntityExist(ctx.store.twin) then
+                Fx.Burst('burst', GetEntityCoords(ctx.store.twin), 1.0)
+                Shade.SetEntity(ctx.store.twin, nil)
+            end
+        end)
+        ctx.store.next = 0
+        ctx.store.mode = nil
+        ctx:hint({ 'Free-aim at a ped – your twin attacks it' })
+    end,
 
-RegisterObtEffectHandler('ShadowTwin', function(active, data)
-    local localSrc = GetPlayerServerId(PlayerId())
-    if data.src ~= localSrc then return end
+    onTick = function(ctx)
+        local cfg, st, ped = ctx.cfg, ctx.store, ctx.ped
+        local twin = st.twin
+        if not DoesEntityExist(twin) then return false end
+        if IsPedDeadOrDying(twin, true) then
+            ApplyDamageToPed(ped, cfg.backlash, false)
+            Screen.Flash('#200010', 500)
+            Screen.Shake('MEDIUM_EXPLOSION_SHAKE', 0.4)
+            Sfx.Play('impact')
+            UI.Toast('Your Shadow Twin was destroyed – the backlash tears at you.', 'error')
+            return false
+        end
 
-    if active then
-        local coords = data.coords or GetEntityCoords(PlayerPedId())
-        CreateThread(function() SpawnTwin(coords, data.twinStats) end)
-        UIBridge.SetPowerActive('ShadowTwin', true, data.duration)
-    else
-        StopVFX()
-        UIBridge.SetPowerActive('ShadowTwin', false)
-    end
-end)
+        local now = GetGameTimer()
+        if now < st.next then return end
+        st.next = now + 400
 
-RegisterObtResultHandler('ShadowTwin', function(result)
-    if result.success then
-        UIBridge.Toast(('Shadow Twin: Animated for %d hour(s).'):format(
-            math.floor((result.duration or 3600) / 3600)), 'success')
-    end
-end)
+        local tpos, ppos = GetEntityCoords(twin), GetEntityCoords(ped)
+        if #(tpos - ppos) > cfg.leash then
+            local at = GetOffsetFromEntityInWorldCoords(ped, 1.3, -0.8, 0.0)
+            Fx.Burst('burst', tpos, 0.8)
+            SetEntityCoords(twin, at.x, at.y, at.z - 0.95, false, false, false, false)
+            Fx.Burst('appear', at, 0.8)
+            st.mode = nil
+        end
 
-RegisterNetEvent('obtenebration:willpowerLoss', true)
-AddEventHandler('obtenebration:willpowerLoss', function(amount)
-    UIBridge.Toast(('Shadow Twin destroyed! Lost %d Willpower.'):format(amount), 'error')
-end)
+        local aiming, ent = GetEntityPlayerIsFreeAimingAt(PlayerId())
+        if aiming and ent and ent ~= 0 and ent ~= twin and IsEntityAPed(ent) and not IsPedDeadOrDying(ent, true) then
+            if st.mode ~= ent then
+                st.mode = ent
+                ClearPedTasks(twin)
+                TaskCombatPed(twin, ent, 0, 16)
+                Sfx.OnEntity('lash', twin)
+                st.attacked = true
+            end
+        elseif st.mode and (type(st.mode) ~= 'number' or not DoesEntityExist(st.mode) or IsPedDeadOrDying(st.mode, true)) then
+            st.mode = nil
+        end
+        if not st.mode and not IsPedInCombat(twin, 0) then
+            if st.following ~= true or #(tpos - ppos) > 6.0 then
+                st.following = true
+                TaskFollowToOffsetOfEntity(twin, ped, 1.3, -0.8, 0.0, 3.0, -1, 1.5, true)
+            end
+        else
+            st.following = false
+        end
+    end,
 
-RegisterObtCleanup('ShadowTwin', StopVFX)
+    verify = function(ctx)
+        if not ctx.store.twin or not DoesEntityExist(ctx.store.twin) then return false, 'no twin' end
+        return true, 'twin spawned and following'
+    end,
+})
