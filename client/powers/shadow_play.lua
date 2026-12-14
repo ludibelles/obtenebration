@@ -1,49 +1,51 @@
 -- client/powers/shadow_play.lua
--- VFX and local state for Shadow Play (•).
+-- • Shadow Play – dark wisps cling to your hands, feet and head. You become near-silent and the
+-- AI stops noticing you; NPCs that come close panic, flee and can barely aim.
+-- Visible in 10s: black smoke trails from both hands/feet, a faint ring around you, nearby NPCs
+-- running away. Toggle: press again to end.
 
-local handles = {}
+RegisterPower({
+    id = 'ShadowPlay', label = 'Shadow Play', dots = 1, icon = 'wisps', toggle = true,
+    description = 'Wisps of darkness cling to you. You move unheard and unnoticed; nearby people panic and lose their aim.',
+    targeting = 'none',
 
-local function StartVFX(coords)
-    local c    = Config.Particles
-    local wisp = c.assets.wisp
-    -- Spawn subtle dark wisps around the caster (behind and to the sides, not on camera)
-    local offsets = {
-        vector3( 0.8,  0.0, 0.5),
-        vector3(-0.8,  0.0, 0.5),
-        vector3( 0.0, -1.0, 0.5),
-    }
-    for _, off in ipairs(offsets) do
-        local h = Particles.PlayLooped(wisp.asset, wisp.effect,
-            { x = coords.x + off.x, y = coords.y + off.y, z = coords.z + off.z }, 0.18)
-        if h then handles[#handles+1] = h end
-    end
-end
+    onStart = function(ctx)
+        local ped, cfg = ctx.ped, ctx.cfg
+        for _, b in ipairs({ Bones.lHand, Bones.rHand }) do ctx:fxBone('wisp', ped, b, 0.8) end
+        for _, b in ipairs({ Bones.lFoot, Bones.rFoot }) do ctx:fxBone('wisp', ped, b, 0.6) end
+        ctx:fxBone('mist', ped, Bones.head, 0.35)
+        ctx:mods({ noise = cfg.noise, ignored = cfg.everyoneIgnore, shadeFx = 'wisps' })
+        ctx:vignette(0.25)
+        ctx:burst('appear', GetEntityCoords(ped), 0.8)
+        ctx.store.fled = {}       -- ped -> time it was last scared
+        ctx.store.nextScan = 0
+        ctx:hint({ 'Shadow Play active – NPCs within ' .. math.floor(cfg.radius) .. ' m flee and miss' })
+    end,
 
-local function StopVFX()
-    for _, h in ipairs(handles) do Particles.Stop(h) end
-    handles = {}
-end
+    onTick = function(ctx)
+        local ped, cfg = ctx.ped, ctx.cfg
+        local pos = GetEntityCoords(ped)
+        local t = ctx:elapsed()
+        -- faint pulsing ring of influence
+        Draw.Ring(pos - vector3(0.0, 0.0, 0.97), cfg.radius * (0.97 + math.sin(t * 2.0) * 0.03),
+            { 60, 20, 90, 55 }, t * 20.0)
 
-RegisterObtEffectHandler('ShadowPlay', function(active, data)
-    if active then
-        local coords = data.coords or GetEntityCoords(PlayerPedId())
-        StartVFX(coords)
-        UIBridge.SetPowerActive('ShadowPlay', true, Config.Powers.ShadowPlay.sceneDuration)
-        UIBridge.Effect('tendrils', { active = false })  -- no tendrils on shadow play
-    else
-        StopVFX()
-        UIBridge.SetPowerActive('ShadowPlay', false)
-    end
-end)
+        local now = GetGameTimer()
+        if now < ctx.store.nextScan then return end
+        ctx.store.nextScan = now + 1000
+        for _, npc in ipairs(Act.PedsNear(pos, cfg.radius, false)) do
+            local last = ctx.store.fled[npc] or 0
+            if now - last > cfg.fleeMs then
+                ctx.store.fled[npc] = now
+                ctx:act(npc, 'flee', { ms = cfg.fleeMs })
+                ctx.store.scared = (ctx.store.scared or 0) + 1
+            end
+            ctx:act(npc, 'blind', { dur = 2.0, acc = cfg.npcAccuracy })
+        end
+    end,
 
-RegisterObtResultHandler('ShadowPlay', function(result)
-    if result.toggled == 'off' then
-        UIBridge.Toast('Shadow Play: Dismissed.', 'info')
-        return
-    end
-    if result.success then
-        UIBridge.Toast('Shadow Play: Active.', 'success')
-    end
-end)
-
-RegisterObtCleanup('ShadowPlay', StopVFX)
+    verify = function(ctx)
+        if not Fx.Has(ctx.key) then return false, 'no wisps spawned' end
+        return true, ('wisps on body, %d NPC(s) scared'):format(ctx.store.scared or 0)
+    end,
+})

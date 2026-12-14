@@ -1,41 +1,56 @@
 -- client/powers/shadowstep.lua
--- Teleport VFX for Shadowstep (••••• •).
+-- ••••• • Shadowstep – step through shadow to the aimed point (a quick fade, smoke where you
+-- left and where you appear). Aim at a person instead and they are dragged through the
+-- shadows to stand in front of you (Config.Powers.Shadowstep.pullOnPed).
+-- Visible in 2s: black smoke at both ends and you (or they) relocate instantly.
 
-local function PlayTeleportVFX(coords)
-    local c  = Config.Particles
-    local sm = c.assets.darkSmoke
-    -- Brief smoke puff at origin and destination
-    Particles.PlayOnce(sm.asset, sm.effect, GetEntityCoords(PlayerPedId()), 0.30)
-    Particles.PlayOnce(sm.asset, sm.effect, coords, 0.30)
-end
+RegisterPower({
+    id = 'Shadowstep', label = 'Shadowstep', dots = 6, icon = 'step', instant = true,
+    description = 'Step through the shadows to where you aim – or aim at someone to drag them to you.',
+    targeting = 'aimOrPed', previewRadius = 0.7,
 
-RegisterObtResultHandler('Shadowstep', function(result)
-    if result.success and result.dest then
-        local ped  = PlayerPedId()
-        local dest = result.dest
-        PlayTeleportVFX(dest)
-        -- Small fade to simulate stepping through shadow
-        SetEntityAlpha(ped, 0, false)
-        SetEntityCoords(ped, dest.x, dest.y, dest.z, false, false, false, true)
-        Wait(150)
-        SetEntityAlpha(ped, 255, false)
-        UIBridge.Toast('Shadowstep: Stepped through shadow.', 'success')
-    elseif result.botch then
-        UIBridge.Toast('Shadowstep: Botch — trapped between shadows.', 'error')
-    elseif not result.success then
-        UIBridge.Toast('Shadowstep: Failed. Cannot step through.', 'warning')
-    end
-end)
+    onStart = function(ctx)
+        local cfg, ped = ctx.cfg, ctx.ped
+        local pos = GetEntityCoords(ped)
+        local victim = ctx.target.ped
 
--- Called when another player (or the caster pulling someone) triggers teleport
-RegisterObtEffectHandler('Shadowstep', function(active, data)
-    if active and data.dest then
-        local ped  = PlayerPedId()
-        local dest = data.dest
-        PlayTeleportVFX(dest)
-        SetEntityAlpha(ped, 0, false)
-        SetEntityCoords(ped, dest.x, dest.y, dest.z, false, false, false, true)
-        Wait(150)
-        SetEntityAlpha(ped, 255, false)
-    end
-end)
+        if victim and cfg.pullOnPed and DoesEntityExist(victim) then
+            local to = pos + GetEntityForwardVector(ped) * 1.6
+            ctx:burst('burst', GetEntityCoords(victim), 1.0, 'teleport')
+            ctx:act(victim, 'pull', { to = Obt.T3(to) })
+            ctx:burst('appear', to, 0.9)
+            Screen.Shake('SMALL_EXPLOSION_SHAKE', 0.15)
+            ctx.store.pulled = true
+            return
+        end
+
+        local dest = Act.GroundAt(ctx.target.coords)
+        local dir = dest - pos
+        local heading = GetHeadingFromVector_2d(dir.x, dir.y)
+        ctx:on(function()  -- whatever happens, never leave the screen black
+            if IsScreenFadedOut() or IsScreenFadingOut() then DoScreenFadeIn(cfg.fadeMs) end
+        end)
+
+        ctx:burst('burst', pos, 1.0, 'teleport')
+        DoScreenFadeOut(cfg.fadeMs)
+        ctx:sleep(cfg.fadeMs)
+
+        local ent = ped
+        local veh = GetVehiclePedIsIn(ped, false)
+        if veh ~= 0 and GetPedInVehicleSeat(veh, -1) == ped then ent = veh end
+        SetEntityCoordsNoOffset(ent, dest.x, dest.y, dest.z + (ent == veh and 0.5 or 0.05), false, false, false)
+        SetEntityHeading(ent, heading)
+        SetGameplayCamRelativeHeading(0.0)
+
+        DoScreenFadeIn(cfg.fadeMs)
+        ctx:burst('appear', dest, 1.0)
+        Screen.Postfx(Config.Screen.teleportPostfx, 0)
+        ctx.store.moved = #(GetEntityCoords(ped) - pos)
+    end,
+
+    verify = function(ctx)
+        if ctx.store.pulled then return true, 'target pulled' end
+        if (ctx.store.moved or 0) < 1.0 then return false, 'did not move' end
+        return true, ('stepped %.1f m'):format(ctx.store.moved)
+    end,
+})
