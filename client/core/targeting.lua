@@ -121,9 +121,14 @@ local function drawPreview(spec, origin, p, ped, t)
     local col = Config.Draw.target
     if spec.mode == 'ped' or (spec.mode == 'pointOrPed' and ped) then
         if ped then
+            -- lock-on highlight drawn with world markers only. The ped itself is never touched
+            -- (no entity draw-outline natives: they are unstable on peds/players and are banned here).
             local pp = GetEntityCoords(ped)
+            local feet = pp - vector3(0.0, 0.0, 0.95)
             Draw.Chevron(pp + vector3(0.0, 0.0, 1.35 + math.sin(t * 6.0) * 0.08), 0.45, col)
-            Draw.Ring(pp - vector3(0.0, 0.0, 0.95), 0.75, col, t * 90.0)
+            Draw.Ring(feet, 0.75, col, t * 90.0)
+            Draw.Ring(feet + vector3(0.0, 0.0, 0.02), 0.55 + math.sin(t * 5.0) * 0.05, { col[1], col[2], col[3], 120 }, -t * 120.0)
+            Draw.Cylinder(feet, 0.62, 2.1, { col[1], col[2], col[3], 28 })
         end
     end
     if spec.mode ~= 'ped' and not ped then
@@ -172,12 +177,8 @@ function Targeting.Run(spec)
         local p, ped = evaluate(spec, origin)
 
         if ped ~= lastPed then
-            if lastPed and DoesEntityExist(lastPed) then SetEntityDrawOutline(lastPed, false) end
-            if ped then
-                SetEntityDrawOutlineColor(170, 70, 230, 255)
-                SetEntityDrawOutline(ped, true)
-                Sfx.Cue('hover')
-            end
+            if ped then Sfx.Cue('hover') end
+            UI.Reticle(true, ped and 'lock' or nil)   -- crosshair shows the lock, not the ped
             lastPed = ped
             if spec.mode == 'ped' then
                 UI.Prompt({ title = spec.label, text = ped and 'Target locked' or 'Look at a target', keys = keys, tone = ped and 'ok' or 'normal' })
@@ -203,7 +204,6 @@ function Targeting.Run(spec)
         Wait(0)
     end
 
-    if lastPed and DoesEntityExist(lastPed) then SetEntityDrawOutline(lastPed, false) end
     UI.Prompt(nil)
     UI.Reticle(false)
     Targeting.active = false

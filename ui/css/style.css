@@ -100,6 +100,15 @@ html, body {
 }
 #reticle span { position: absolute; left: 50%; top: 50%; width: 3px; height: 3px; margin: -1.5px; border-radius: 50%; background: #e7d4ff; }
 @keyframes retPulse { 50% { transform: translate(-50%, -50%) scale(1.18); } }
+/* target locked: tighter, brighter ring with two counter-rotating arcs */
+#reticle.lock { width: 20px; height: 20px; border-color: #f0dcff; box-shadow: 0 0 14px rgba(200,120,255,.9); animation: none; }
+#reticle.lock::before, #reticle.lock::after {
+  content: ''; position: absolute; left: 50%; top: 50%; width: 34px; height: 34px; margin: -17px;
+  border: 2px solid transparent; border-top-color: #d9a6ff; border-bottom-color: #d9a6ff; border-radius: 50%;
+  animation: spin 1.6s linear infinite;
+}
+#reticle.lock::after { width: 44px; height: 44px; margin: -22px; border-top-color: transparent; border-bottom-color: transparent;
+  border-left-color: rgba(217,166,255,.6); border-right-color: rgba(217,166,255,.6); animation-direction: reverse; }
 
 /* ---------------------------------------------------------------- toasts */
 #toasts { position: absolute; top: 3.5vh; right: 2vw; width: 340px; display: flex; flex-direction: column; gap: 8px; }

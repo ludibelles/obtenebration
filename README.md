@@ -202,6 +202,7 @@ Per power, beyond the shared path:
 * **Ahriman's Demesne** spares the caster by default (`affectCaster = false`); the book says it destroys "friend and foe alike". Real explosions on vehicles are off by default (`explosions = false`) because they can chain-kill bystanders.
 * **The Darkness Within** heals half of what it drains (book). `breakOnDamage` (book: the darkness returns if you're attacked) is off by default to make testing easy.
 * **Shadow Perspective** doesn't return you when you're hurt (book). Set `returnOnDamage = true` to change that.
+* **Target highlight never touches the ped.** Locking onto someone shows a bobbing chevron above them, two counter-rotating rings and a faint column at their feet (all `DrawMarker`), plus a "locked" crosshair in the NUI. Entity draw-outline natives are deliberately not used on peds or players: they proved unstable and crashed servers.
 * **Hotbar keys 1-9** override weapon-slot keys by default. NUI sounds are synthesized with WebAudio, and game sounds use verified native sound names. Fonts are bundled locally (Cinzel, Inter; SIL OFL, licences in `ui/fonts/`).
 
 ---

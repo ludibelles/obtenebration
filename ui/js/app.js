@@ -280,7 +280,11 @@
     },
     toast(m) { toast(m.text, m.style); },
     prompt(m) { prompt(m.prompt); },
-    reticle(m) { $('reticle').classList.toggle('hidden', !m.show); },
+    reticle(m) {
+      const el = $('reticle');
+      el.classList.toggle('hidden', !m.show);
+      el.classList.toggle('lock', m.tone === 'lock');
+    },
     hints(m) { if (m.lines) S.hints[m.owner] = m.lines; else delete S.hints[m.owner]; renderHints(); },
     vignette(m) { vignette(m.strength, m.color); },
     flash(m) { flash(m.color, m.ms || 400); },
