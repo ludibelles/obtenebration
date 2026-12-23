@@ -144,7 +144,7 @@ Severity key: **BLOCKER** = the power cannot work as shipped. **MAJOR** = it wor
    * **State bags** carry persistent per-entity looks (alpha, scorched shader, aura).
    * **Targeted relay events** go to players within `Config.Sync.radius` (never `-1`) for transient visuals.
    * The server tracks who received each relay so it can send stops to exactly those players.
-5. Particle effects use verified asset/effect pairs in **candidate chains**: newer-DLC dark effects first, base-game effects as fallback, and a `DrawMarker` fallback last. `/obt_fx` tests any pair in-game.
+5. Particle effects use verified asset/effect pairs in **candidate chains**: newer-DLC dark effects first, base-game effects as fallback, and drawn wisps of smoke last. `/obt_fx` tests any pair in-game.
 
 ---
 
@@ -173,5 +173,20 @@ Combination Disciplines with Obtenebration in LotC (p.124-125, p.270):
 | Bagman's Shelter (Obtenebration 2, Fortitude 3, Caitiff appendix) | **Not added**: it only works while the vampire sleeps through the day and protects against sunlight, and GTA has neither, so it would have no visible effect. |
 
 The Abyss Mysticism rituals (LotC p.125-126) are rituals, not Obtenebration powers or combinations, and were left out.
+
+---
+
+## 6. Changes in 2.1.0 (owner's requests after the first release)
+
+This audit describes the original resource and the first rebuild. Sections 2 and 5 still list all fourteen original powers because that is what was audited. The current resource differs as follows:
+
+| Request | What changed |
+|---|---|
+| "Do not use set entity draw outline" on peds and players | The target highlight is markers and a crosshair state only. No entity-outline native is called anywhere. |
+| Remove all elder powers except Shadowstep | The Darkness Within, Shadow Perspective, Shadow Lair, Shadow Twin, Oubliette, Shadow Watchtower and Ahriman's Demesne are gone: files, config blocks, icons, NUI layers, server action handlers and the helpers only they used (scripted-camera helpers, the "void" and channel-bar UI, freeze holds, vehicle blast). Shadow Mark stays because it only needs Shadowstep. |
+| Tentacles as one piece of smoke; no balls; longer wisps | The sphere-marker chains are replaced by a ribbon renderer (`client/core/draw.lua`): one camera-facing textured strip per tentacle along the same animated curve, and long rising wisps for loose smoke. `Draw.Sphere` and `Draw.Beam` no longer exist. |
+| Look uniform with the werewolf spellcasting, without the runes | Same technique (soft textured strips), same violets, pools of pitch, and that resource's arcane particles as first candidates when it is running. Its runes, circles and glyphs were left out. |
+| Shroud of Night stationary, transparent to the user, complete darkness for anyone inside | It no longer moves. The caster sees an outline only and is never blinded. Everyone else inside gets a fully black screen; outsiders see a mound of smoke. |
+| Armor of the Abyss: 35 % less damage, fill armour on cast | `damageTaken = 0.65`, `armorFill = 1.0`. |
 
 See README.md for the new architecture and TESTING.md for the in-game checklist.

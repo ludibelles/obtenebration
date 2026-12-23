@@ -2,11 +2,11 @@
 -- Client-side target gathering, so powers never need typed arguments.
 --
 -- Targeting.Run(spec) blocks (call it from a thread) and returns a result table or nil:
---   spec.mode  = 'point'   ground/aim point within range (Shroud, Shadowstep, Perspective)
---              | 'ped'     a ped/player under or near the crosshair (Darkness Within, Oubliette)
+--   spec.mode  = 'point'   ground/aim point within range (Shroud of Night, Arms, Shadowstep)
+--              | 'ped'     a ped/player under or near the crosshair (Fear of the Dark, Shadow Mark)
 --              | 'pointOrPed'  either: returns .ped when a ped is under the crosshair
 --   spec.range, spec.label, spec.auto (self-test: pick automatically, no prompt)
---   spec.cam   optional scripted camera handle to aim from (Shadow Lair)
+--   spec.cam   optional scripted camera handle to aim from instead of the gameplay camera
 --   spec.origin optional vector3: range is measured from here instead of the player
 -- Result: { coords = vector3, ped = entity|nil }
 
@@ -222,53 +222,4 @@ end
 
 function Targeting.Cancel()
     if Targeting.active then Targeting.cancelRequested = true end
-end
-
--------------------------------------------------------------------------------
--- Scripted-camera helpers shared by Perspective, Lair and Watchtower
--------------------------------------------------------------------------------
-
----Disable gameplay controls while a scripted camera is in use, keeping look, chat,
----push-to-talk and the confirm/cancel keys readable through IsDisabledControl*.
-function Targeting.CamControls()
-    DisableAllControlActions(0)
-    for _, c in ipairs({ 1, 2, 245, 249 }) do EnableControlAction(0, c, true) end
-end
-
----Apply mouse/stick look to a rotation (x = pitch, z = heading). Returns the new rotation.
-function Targeting.MouseLook(rot, sens, minPitch, maxPitch)
-    sens = sens or 6.0
-    local lx = GetDisabledControlNormal(0, 1)
-    local ly = GetDisabledControlNormal(0, 2)
-    local pitch = Obt.Clamp(rot.x - ly * sens, minPitch or -80.0, maxPitch or 70.0)
-    local heading = (rot.z - lx * sens) % 360.0
-    return vector3(pitch, 0.0, heading)
-end
-
----Was an "exit camera" key pressed this frame?
-function Targeting.ExitPressed()
-    local K = Config.Keys
-    return IsDisabledControlJustPressed(0, K.confirm) or IsDisabledControlJustPressed(0, K.cancel)
-        or IsDisabledControlJustPressed(0, K.cancel2)
-end
-
----Create a scripted camera, make it active and blend into it. Register it with ctx:cam()
----so the runner blends back, destroys it and clears focus on stop.
-function Targeting.CreateCam(pos, rot, fov, easeMs)
-    local cam = CreateCamWithParams('DEFAULT_SCRIPTED_CAMERA', pos.x, pos.y, pos.z, rot.x, rot.y, rot.z,
-        fov or 60.0, false, 2)
-    SetCamActive(cam, true)
-    RenderScriptCams(true, (easeMs or 600) > 0, easeMs or 600, true, false)
-    SetFocusPosAndVel(pos.x, pos.y, pos.z, 0.0, 0.0, 0.0)
-    return cam
-end
-
----Planar movement input (WASD / left stick) relative to a heading. Returns a unit-ish vector.
-function Targeting.MoveInput(heading)
-    local fwd = -GetDisabledControlNormal(0, 31)   -- W/S (W = negative)
-    local side = GetDisabledControlNormal(0, 30)   -- A/D
-    local h = math.rad(heading)
-    local f = vector3(-math.sin(h), math.cos(h), 0.0)
-    local r = vector3(math.cos(h), math.sin(h), 0.0)
-    return f * fwd + r * side
 end

@@ -2,6 +2,7 @@
 -- Screen-space effects with ownership so several powers can overlap cleanly:
 --   * timecycle modifier stack (highest priority wins, strength fades in/out)
 --   * NUI vignette stack (strongest wins) – also the fallback when a timecycle is invalid
+--   * NUI darkness: the whole screen goes black (inside someone else's Shroud of Night)
 --   * anim post-fx (tracked so looped ones are always stopped)
 --   * camera shake
 
@@ -136,6 +137,32 @@ function Screen.VignetteOff(owner)
 end
 
 -------------------------------------------------------------------------------
+-- NUI darkness (the whole screen, not just the edges)
+-------------------------------------------------------------------------------
+local dark = {}  -- owner -> strength 0..1
+
+local function pushDark()
+    local best = 0.0
+    for _, v in pairs(dark) do
+        if v > best then best = v end
+    end
+    UI.Dark(best)
+end
+
+---Black out the screen for an owner. strength 1.0 = nothing at all is visible.
+function Screen.Dark(owner, strength)
+    dark[owner] = Obt.Clamp(tonumber(strength) or 1.0, 0.0, 1.0)
+    pushDark()
+end
+
+function Screen.DarkOff(owner)
+    if dark[owner] ~= nil then
+        dark[owner] = nil
+        pushDark()
+    end
+end
+
+-------------------------------------------------------------------------------
 -- Post-fx
 -------------------------------------------------------------------------------
 local loopedFx = {}  -- owner -> { name = true }
@@ -183,6 +210,7 @@ end
 function Screen.ReleaseOwner(owner)
     Screen.TcOff(owner)
     Screen.VignetteOff(owner)
+    Screen.DarkOff(owner)
     Screen.PostfxOff(owner)
 end
 
@@ -192,6 +220,8 @@ function Screen.ResetAll()
     tcCur = { name = nil, strength = 0.0, target = 0.0, fade = 0.5 }
     vig = {}
     UI.Vignette(0, nil)
+    dark = {}
+    UI.Dark(0)
     for owner in pairs(loopedFx) do Screen.PostfxOff(owner) end
     StopGameplayCamShaking(true)
 end

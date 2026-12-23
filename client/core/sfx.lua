@@ -62,5 +62,5 @@ function Sfx.StopAll()
 end
 
 ---NUI-side synthesized cue (always available, no assets).
----cues: 'activate','deactivate','deny','hover','select','teleport','impact','channel','drone_on','drone_off','heartbeat'
+---cues: 'activate','deactivate','deny','hover','select','teleport','impact','drone_on','drone_off','heartbeat'
 function Sfx.Cue(cue, opts) UI.Audio(cue, opts) end

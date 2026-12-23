@@ -3,8 +3,8 @@ game 'gta5'
 lua54 'yes'
 
 name        'obtenebration'
-description 'Obtenebration – standalone Lasombra shadow powers (13 powers + 4 combination disciplines, no framework required)'
-version     '2.0.0'
+description 'Obtenebration – standalone Lasombra shadow powers (6 powers + 4 combination disciplines, no framework required)'
+version     '2.1.0'
 
 -- OneSync is assumed (server reads player/entity coordinates for validation).
 
@@ -45,4 +45,6 @@ files {
     'ui/css/*.css',
     'ui/js/*.js',
     'ui/fonts/*.woff2',
+    -- smoke textures, loaded at run time by client/core/draw.lua
+    'textures/*.png',
 }

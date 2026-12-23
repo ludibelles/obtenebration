@@ -2,8 +2,10 @@
 -- ••• Arms of the Abyss – shadow tentacles erupt from the ground a few metres ahead of you,
 -- sway while hunting, then lash out and constrict anyone within reach (NPCs and players).
 -- Grabbed peds are pinned, writhe and take damage; grabbed players mash SPACE to break free.
--- [X] releases everyone. Visible in 10s: 4 animated black tentacles + smoke at the anchor;
--- spawn a dummy with /obt_tp and watch it get grabbed.
+-- [X] releases everyone.
+-- Each arm is ONE continuous strand of black smoke (Draw.Tentacle), rising out of a pool of
+-- pitch with thin wisps curling round its foot. Visible in 10s: 4 swaying arms of smoke at the
+-- anchor; spawn a dummy with /obt_tp and watch one reach out and take it.
 
 local function sid() return GetPlayerServerId(PlayerId()) end
 
@@ -29,10 +31,10 @@ local function drawArms(anchor, n, length, t, tips)
         Draw.Tentacle(bs[i], tip, t, {
             seg = grabbing and 20 or 14, r0 = 0.26, r1 = grabbing and 0.09 or 0.05,
             sway = grabbing and 0.12 or 0.35, phase = i * 1.7, lift = grabbing and 0.6 or 0.15,
-            accentEvery = 5,
         })
     end
-    Draw.Ring(anchor + vector3(0.0, 0.0, 0.03), 1.1 + math.sin(t * 3.0) * 0.08, Config.Draw.accent, t * 45.0)
+    -- thin smoke licking up round the foot of the arms
+    Draw.Wisps(anchor, t, { count = 6, radius = 1.0, height = 1.1, width = 0.3, alpha = 0.5 })
 end
 
 local function targetPoint(ped)
@@ -71,7 +73,8 @@ RegisterPower({
         ctx.store.nextSeek = 0
         ctx:burst('appear', anchor, 1.1, 'land')
         ctx:fxAt('mist', anchor, 1.3)
-        ctx:fxAt('flame', anchor, 0.9)
+        local pool = Draw.Pool(anchor, 3.0, cfg.duration + 20)
+        ctx:on(function() Draw.Unpool(pool) end)
         Screen.Shake('SMALL_EXPLOSION_SHAKE', 0.25)
         ctx:relay('start', { a = Obt.T3(anchor), n = cfg.tentacles, l = cfg.length })
         ctx:hint({ '[X] Release all grabbed', 'Tentacles grab anyone within ' .. math.floor(cfg.reach) .. ' m' })
@@ -155,9 +158,10 @@ RegisterPower({
             r.store.targets = {}
             if r.store.anchor then
                 Fx.AtCoord(r.key, 'mist', r.store.anchor, 1.3)
-                Fx.AtCoord(r.key, 'flame', r.store.anchor, 0.9)
+                r.store.pool = Draw.Pool(r.store.anchor, 3.0, (tonumber(data.life) or 25) + 20)
             end
         end,
+        stop = function(r) Draw.Unpool(r.store.pool) end,
         targets = function(r, data)
             r.store.targets = {}
             for _, e in ipairs(type(data.list) == 'table' and data.list or {}) do

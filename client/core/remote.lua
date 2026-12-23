@@ -69,11 +69,12 @@ RegisterNetEvent('obt:rfx', function(sid, id, phase, data)
     local key = sid .. ':' .. id
 
     if phase == 'burst' then
-        -- generic one-shot effect: { slot, c = {x,y,z}, s = scale, snd = sound key }
+        -- generic one-shot effect: { slot, c = {x,y,z}, s = scale, snd = sound key, pool = size }
         local c = Obt.V3(data.c)
-        if c and data.slot then
-            Fx.Burst(data.slot, c, tonumber(data.s) or 1.0)
-            if data.snd then Sfx.AtCoord(data.snd, c) end
+        if c and type(data.slot) == 'string' then
+            Fx.Burst(data.slot, c, Obt.Clamp(tonumber(data.s) or 1.0, 0.05, 4.0))
+            if type(data.snd) == 'string' then Sfx.AtCoord(data.snd, c) end
+            if tonumber(data.pool) then Draw.Pool(c, Obt.Clamp(tonumber(data.pool), 0.3, 4.0), 25) end
         end
         return
     end

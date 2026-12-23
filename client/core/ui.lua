@@ -58,11 +58,7 @@ function UI.Struggle(show, progress, text)
     send({ type = 'struggle', show = show, progress = progress, text = text })
 end
 
-function UI.Channel(show, progress, label)
-    send({ type = 'channel', show = show, progress = progress, label = label })
-end
-
 function UI.Blood(cur, max) send({ type = 'blood', cur = cur, max = max }) end
 
----Full-screen "void" (Shadow Lair: the realm outside existence). HUD stays on top.
-function UI.Void(show) send({ type = 'void', show = show == true }) end
+---Black out the whole screen (0 = off, 1 = complete darkness). The HUD stays on top.
+function UI.Dark(strength) send({ type = 'dark', strength = strength }) end

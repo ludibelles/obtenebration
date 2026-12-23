@@ -290,9 +290,8 @@
     flash(m) { flash(m.color, m.ms || 400); },
     audio(m) { ObtAudio.play(m.cue, m.opts); },
     struggle(m) { bar('struggle', m.show, m.progress, m.text); },
-    channel(m) { bar('channel', m.show, m.progress, m.label); },
     blood(m) { blood(m.cur, m.max); },
-    void(m) { $('void').classList.toggle('hidden', !m.show); },
+    dark(m) { $('dark').style.opacity = Math.max(0, Math.min(1, Number(m.strength) || 0)); },
     selftest,
     debug(m) {
       const el = $('debug');

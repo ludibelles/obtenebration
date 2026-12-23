@@ -5,7 +5,7 @@
 --   id, label, dots, icon, description, order
 --   targeting = 'none' | 'aim' (point) | 'ground' (point) | 'ped' | 'aimOrPed'
 --   toggle    = true   → pressing again turns it off (all powers stop on re-press anyway)
---   instant   = true   → onStart runs to completion, then the power ends (Shadowstep, Ahriman)
+--   instant   = true   → onStart runs to completion, then the power ends (Shadowstep)
 --   exclusive = 'body' → only one power of this group at a time (camera/body takeovers)
 --   onStart(ctx) / onTick(ctx, dt) / onStop(ctx, reason) / onEvent(ctx, name, ...)
 --   verify(ctx) → ok, message           (used by /obt_all)
@@ -100,10 +100,12 @@ end
 function Ctx:fxBone(slot, ent, bone, scale, off, rot) return Fx.OnBone(self.key, slot, ent, bone, scale, off, rot) end
 function Ctx:fxAt(slot, coords, scale, rot) return Fx.AtCoord(self.key, slot, coords, scale, rot) end
 ---One-shot burst, also relayed to nearby players. `snd` = optional Config.Sounds key.
-function Ctx:burst(slot, coords, scale, snd)
+---`pool` = optional size (metres) of a pool of pitch left on the ground there.
+function Ctx:burst(slot, coords, scale, snd, pool)
     Fx.Burst(slot, coords, scale)
     if snd then Sfx.AtCoord(snd, coords) end
-    TriggerServerEvent('obt:relay', self.id, 'burst', { slot = slot, c = Obt.T3(coords), s = scale, snd = snd })
+    if pool then Draw.Pool(coords, pool, 25) end
+    TriggerServerEvent('obt:relay', self.id, 'burst', { slot = slot, c = Obt.T3(coords), s = scale, snd = snd, pool = pool })
 end
 
 -- entities / cameras ------------------------------------------------------------

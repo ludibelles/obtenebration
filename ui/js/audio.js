@@ -1,5 +1,5 @@
 // Synthesized UI sounds (WebAudio) – no audio files, nothing downloaded.
-// Cues: hover, select, activate, deactivate, deny, teleport, impact, channel, drone_on, drone_off, heartbeat.
+// Cues: hover, select, activate, deactivate, deny, teleport, impact, drone_on, drone_off, heartbeat.
 (function () {
   let ctx = null, master = null, drone = null;
   let volume = 0.5;
@@ -67,23 +67,6 @@
     teleport()   { noise(0.45, 'bandpass', 2600, 160, 0.35, 4); tone('sine', 300, 60, 0.4, 0.2); },
     impact()     { tone('sine', 85, 32, 0.6, 0.6); noise(0.35, 'lowpass', 900, 80, 0.5, 1); },
     heartbeat()  { tone('sine', 58, 40, 0.16, 0.5); tone('sine', 52, 38, 0.2, 0.4, 0.22); },
-    channel(o) {
-      const c = ac(); if (!c) return;
-      const s = Math.max(0.5, (o && o.seconds) || 3);
-      const t = c.currentTime;
-      const osc = c.createOscillator(), f = c.createBiquadFilter(), g = c.createGain();
-      osc.type = 'sawtooth';
-      osc.frequency.setValueAtTime(45, t);
-      osc.frequency.exponentialRampToValueAtTime(110, t + s);
-      f.type = 'lowpass'; f.Q.value = 6;
-      f.frequency.setValueAtTime(150, t);
-      f.frequency.exponentialRampToValueAtTime(2200, t + s);
-      g.gain.setValueAtTime(0.0001, t);
-      g.gain.exponentialRampToValueAtTime(0.22, t + s * 0.9);
-      g.gain.exponentialRampToValueAtTime(0.0001, t + s + 0.15);
-      osc.connect(f).connect(g).connect(master);
-      osc.start(t); osc.stop(t + s + 0.2);
-    },
     drone_on() {
       const c = ac(); if (!c || drone) return;
       const o1 = c.createOscillator(), o2 = c.createOscillator(), f = c.createBiquadFilter(), g = c.createGain();
