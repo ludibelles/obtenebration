@@ -1,22 +1,33 @@
 -- client/powers/combo_armor_of_the_abyss.lua
 -- Combination: Armor of the Abyss (Obtenebration •••, Fortitude •••) – Lore of the Clans p.124-125.
 -- Strands of darkness weave around you and solidify into a suit of shadow armour that protects
--- you without encumbering you. Gameplay: you take a fraction of normal damage from weapons and
--- fists for the duration; your body is encased in dark, smoking plates.
--- Visible in 5s: tentacle strands wrap your body, then a dark smoking shell clings to torso,
--- arms and legs; hits barely hurt.
+-- you without encumbering you. Gameplay: the moment you cast it your armour bar is filled, and
+-- for the duration you take 35% less damage from weapons and fists (Config: damageTaken,
+-- armorFill). Your body is encased in dark, smoking plates.
+-- Visible in 5s: your armour bar fills, strands of smoke wrap your body, then a dark smoking
+-- shell clings to torso, arms and legs.
 
 local ANCHORS = { Bones.spine3, Bones.lForearm, Bones.rForearm, Bones.lCalf, Bones.rCalf, Bones.head }
 
 RegisterPower({
     id = 'ArmorOfTheAbyss', label = 'Armor of the Abyss', dots = 3, combo = 'Fortitude •••',
     icon = 'armor', order = 103, toggle = true,
-    description = 'Strands of darkness weave around you and harden into shadow armour. You take a fraction of normal damage.',
+    description = 'Strands of darkness weave around you and harden into shadow armour. Your armour is filled and you take 35% less damage.',
     targeting = 'none',
 
     onStart = function(ctx)
         local cfg, ped = ctx.cfg, ctx.ped
         ctx:burst('appear', GetEntityCoords(ped), 0.9, 'land')
+        -- fill the armour bar on cast (never lowers armour you already have)
+        local fill = tonumber(cfg.armorFill) or 0
+        if fill > 0 then
+            local most = GetPlayerMaxArmour(PlayerId())
+            if not most or most <= 0 then most = 100 end
+            local want = math.floor(most * math.min(fill, 1.0))
+            ctx.store.armourBefore = GetPedArmour(ped)
+            if want > ctx.store.armourBefore then SetPedArmour(ped, want) end
+            ctx.store.armourAfter = GetPedArmour(ped)
+        end
         ctx.store.weaveUntil = GetGameTimer() + 1300
         ctx.store.roots = {}
         for i = 1, #ANCHORS do
@@ -32,7 +43,8 @@ RegisterPower({
             Screen.Shake('SMALL_EXPLOSION_SHAKE', 0.12)
             Sfx.Play('land')
         end)
-        ctx:hint({ ('Armor of the Abyss – damage taken x%.2f'):format(cfg.damageTaken) })
+        ctx:hint({ ('Armor of the Abyss – %d%% less damage'):format(math.floor((1.0 - cfg.damageTaken) * 100 + 0.5)),
+                   fill > 0 and 'Armour filled' or nil })
     end,
 
     onTick = function(ctx)
@@ -52,6 +64,7 @@ RegisterPower({
 
     verify = function(ctx)
         if not Mods.Has(ctx.key) then return false, 'armour never solidified' end
-        return true, ('shadow armour on (%d effects)'):format(Fx.Count(ctx.key))
+        return true, ('shadow armour on, damage x%.2f, armour bar %d -> %d'):format(
+            ctx.cfg.damageTaken, ctx.store.armourBefore or -1, ctx.store.armourAfter or -1)
     end,
 })

@@ -39,8 +39,8 @@ RegisterPower({
             ctx:fxBone('wisp', list[i], Bones.spine, 0.6)
         end
         ctx.store.victims = victims
-        ctx:fxBone('wisp', ped, Bones.lHand, 0.6)
-        ctx:fxBone('wisp', ped, Bones.rHand, 0.6)
+        ctx:fxBone('hand', ped, Bones.lHand, 0.6)
+        ctx:fxBone('hand', ped, Bones.rHand, 0.6)
         Sfx.Play('heartbeat')
         Screen.Shake('SMALL_EXPLOSION_SHAKE', 0.1)
         ctx:relay('start', { v = refs })

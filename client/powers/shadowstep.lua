@@ -1,7 +1,8 @@
 -- client/powers/shadowstep.lua
--- ••••• • Shadowstep – step through shadow to the aimed point (a quick fade, smoke where you
--- left and where you appear). Aim at a person instead and they are dragged through the
--- shadows to stand in front of you (Config.Powers.Shadowstep.pullOnPed).
+-- ••••• • Shadowstep – step through shadow to the aimed point (a quick fade, the dark closing
+-- where you left and opening where you appear, a pool of pitch left at both ends). Aim at a
+-- person instead and they are dragged through the shadows to stand in front of you
+-- (Config.Powers.Shadowstep.pullOnPed). The only elder power in this resource.
 -- Visible in 2s: black smoke at both ends and you (or they) relocate instantly.
 
 RegisterPower({
@@ -16,9 +17,9 @@ RegisterPower({
 
         if victim and cfg.pullOnPed and DoesEntityExist(victim) then
             local to = pos + GetEntityForwardVector(ped) * 1.6
-            ctx:burst('burst', GetEntityCoords(victim), 1.0, 'teleport')
+            ctx:burst('burst', GetEntityCoords(victim), 1.0, 'teleport', 1.3)
             ctx:act(victim, 'pull', { to = Obt.T3(to) })
-            ctx:burst('appear', to, 0.9)
+            ctx:burst('appear', to, 0.9, nil, 1.3)
             Screen.Shake('SMALL_EXPLOSION_SHAKE', 0.15)
             ctx.store.pulled = true
             return
@@ -31,7 +32,7 @@ RegisterPower({
             if IsScreenFadedOut() or IsScreenFadingOut() then DoScreenFadeIn(cfg.fadeMs) end
         end)
 
-        ctx:burst('burst', pos, 1.0, 'teleport')
+        ctx:burst('burst', pos, 1.0, 'teleport', 1.4)
         DoScreenFadeOut(cfg.fadeMs)
         ctx:sleep(cfg.fadeMs)
 
@@ -43,7 +44,7 @@ RegisterPower({
         SetGameplayCamRelativeHeading(0.0)
 
         DoScreenFadeIn(cfg.fadeMs)
-        ctx:burst('appear', dest, 1.0)
+        ctx:burst('appear', dest, 1.0, nil, 1.4)
         Screen.Postfx(Config.Screen.teleportPostfx, 0)
         ctx.store.moved = #(GetEntityCoords(ped) - pos)
     end,

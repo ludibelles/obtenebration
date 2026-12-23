@@ -65,7 +65,7 @@ Config.Keys = {
     confirm2 = 24,   -- Left mouse   also confirms a target
     cancel   = 194,  -- Backspace    cancel targeting / leave camera powers
     cancel2  = 200,  -- Esc          also cancels (pause menu is suppressed while targeting)
-    move     = 47,   -- G (hold)     Shroud of Night: drag the cloud toward your crosshair
+    move     = 47,   -- G (hold)     Shroud of Absence: walk the area toward your crosshair
     release  = 73,   -- X            Arms of the Abyss: release every grabbed victim
     lash     = 74,   -- H            Black Metamorphosis: tentacle lash
     struggle = 22,   -- Space        victims mash this to break free
@@ -76,8 +76,8 @@ Config.Hotbar = {
     enabled          = true,
     blockWeaponKeys  = true,   -- stop 1-9 from also switching weapons while the hotbar is on
     slots = {
-        'ShadowPlay', 'Shadowstep', 'ShroudOfNight', 'ArmsOfAbyss', 'TenebrousForm',
-        'DarknessWithin', 'Oubliette', 'ShadowTwin', 'AhrimansDemesne',
+        'ShadowPlay', 'Shadowstep', 'ShroudOfNight', 'ArmsOfAbyss', 'BlackMetamorphosis',
+        'TenebrousForm', 'ArmorOfTheAbyss', 'FearOfTheDark', 'ShroudOfAbsence',
     },
 }
 
@@ -109,7 +109,7 @@ Config.Security = {
     rangeTolerance  = 8.0,   -- extra metres allowed on top of a power's range (latency)
     maxActionRange  = 150.0, -- max caster->victim distance for any damage/control action
     maxDamage       = 250,   -- clamp per damage action
-    maxHoldSeconds  = 30,    -- clamp for freeze / grab durations
+    maxHoldSeconds  = 30,    -- clamp for how long a grab can hold someone
     actionsPerSec   = 40,    -- per-player rate limit for damage/control actions
     relaysPerSec    = 25,    -- per-player rate limit for visual relays
     recentCastGrace = 10,    -- seconds after a power ends during which actions are still accepted
@@ -122,28 +122,42 @@ Config.Security = {
 -- loads AND starts is cached. Names were checked against the GTA V ptfx dump; the
 -- `scr_sum2_hal` / `scr_srr_hal` / `scr_xt_trip` assets are from newer DLC and need a
 -- recent `sv_enforceGameBuild` – on older builds they fail and the next candidate wins.
--- If every candidate fails a DrawMarker fallback is used, so something is always visible.
+-- If every candidate fails, wisps of smoke are drawn instead, so something is always visible.
 -- Use /obt_fx in game to test pairs.
---   tint = true → recoloured with Config.FX.tint (only works on some effects)
+--   tint = true     → recoloured with Config.FX.tint (only works on some effects)
+--   streamed = true → the "arcane" particles the werewolf-spellcraft resource streams
+--                     (rnt_mg_arcane / rnt_aw_arcane: violet light and void). They are NOT part
+--                     of this resource: they play only while a resource on your server streams
+--                     them, which keeps the two looking alike. Without them the next candidate
+--                     is used. Set Config.FX.streamed = false to never try them.
 Config.FX = {
     tint      = { 0.06, 0.0, 0.10 },  -- r,g,b 0..1 for tintable smoke (near-black violet)
+    streamed  = true,
     maxLooped = 64,                   -- hard cap on simultaneous looped handles
     maxScale  = 4.0,
     loadTimeout = 1500,               -- ms to wait for an asset before trying the next candidate
     slots = {
-        -- small wisps bound to bones (Shadow Play)
+        -- small wisps bound to bones (feet, head, a marked person)
         wisp = { looped = true, list = {
             { 'scr_sum2_hal', 'scr_sum2_hal_rider_weak_greyblack', scale = 0.6 },
             { 'core', 'ent_anim_cig_smoke', tint = true, scale = 2.5 },
             { 'core', 'ent_amb_generator_smoke', tint = true, scale = 0.25 },
         } },
-        -- body aura (Black Metamorphosis, twin, remote auras)
+        -- darkness curling in a hand (Shadow Play, Black Metamorphosis, Fear of the Dark)
+        hand = { looped = true, list = {
+            { 'rnt_mg_arcane', 'arcane_grip', streamed = true, scale = 0.4 },
+            { 'scr_sum2_hal', 'scr_sum2_hal_rider_weak_greyblack', scale = 0.6 },
+            { 'core', 'ent_anim_cig_smoke', tint = true, scale = 2.5 },
+            { 'core', 'ent_amb_generator_smoke', tint = true, scale = 0.25 },
+        } },
+        -- body aura (Black Metamorphosis, Armor of the Abyss, remote auras)
         aura = { looped = true, list = {
+            { 'rnt_aw_arcane', 'arcane_aura', streamed = true, scale = 0.85 },
             { 'scr_sum2_hal', 'scr_sum2_hal_rider_weak_greyblack', scale = 1.0 },
             { 'core', 'ent_amb_generator_smoke', tint = true, scale = 0.45 },
             { 'core', 'exp_grd_bzgas_smoke', tint = true, scale = 0.2 },
         } },
-        -- dense cloud (Tenebrous Form body, Shroud core, Watchtower body)
+        -- dense cloud (Tenebrous Form body, the heart of the Shroud)
         cloud = { looped = true, list = {
             { 'scr_srr_hal', 'scr_srr_hal_ghost_haze', scale = 1.0 },
             { 'core', 'ent_amb_fbi_smoke_linger_hvy', tint = true, scale = 0.35 },
@@ -156,58 +170,59 @@ Config.FX = {
             { 'scr_ar_planes', 'scr_ar_trail_smoke', tint = true, scale = 0.6 },
             { 'core', 'veh_exhaust_truck_rig', tint = true, scale = 1.5 },
         } },
-        -- low black flames (Arms of the Abyss anchor)
-        flame = { looped = true, list = {
-            { 'scr_sum2_hal', 'scr_sum2_hal_bike_flames_greyblack', scale = 1.0 },
-            { 'scr_ba_bb', 'scr_ba_bb_plane_smoke_trail', tint = true, scale = 0.8 },
-            { 'core', 'veh_exhaust_truck_rig', tint = true, scale = 2.0 },
-        } },
-        -- creeping ground mist (Arms anchor, Lair, Oubliette floor)
+        -- creeping ground mist (the foot of the tentacles, the edge of the Shroud)
         mist = { looped = true, list = {
+            { 'rnt_aw_arcane', 'arcane_mist', streamed = true, scale = 0.7 },
             { 'core', 'ent_amb_fbi_smoke_creep', tint = true, scale = 1.0 },
             { 'core', 'ent_amb_dry_ice_area', tint = true, scale = 1.0 },
             { 'core', 'ent_amb_cold_air_floor', tint = true, scale = 1.0 },
         } },
-        -- rising column (Oubliette, Ahriman channel)
-        column = { looped = true, list = {
-            { 'core', 'ent_amb_smoke_foundry', tint = true, scale = 0.6 },
-            { 'core', 'ent_amb_generator_smoke', tint = true, scale = 1.0 },
-            { 'core', 'exp_grd_bzgas_smoke', tint = true, scale = 0.5 },
-        } },
-        -- one-shot puff (vanish)
+        -- one-shot: something is swallowed by the dark (vanish)
         burst = { looped = false, list = {
+            { 'rnt_mg_arcane', 'arcane_collapse', streamed = true, scale = 0.38 },
             { 'scr_xt_trip', 'scr_xt_vanish_smoke', scale = 1.0 },
             { 'scr_powerplay', 'scr_powerplay_beast_vanish', tint = true, scale = 1.0 },
             { 'scr_rcbarry2', 'scr_clown_appears', tint = true, scale = 1.0 },
         } },
-        -- one-shot puff (appear)
+        -- one-shot: something steps out of the dark (appear)
         appear = { looped = false, list = {
+            { 'rnt_mg_arcane', 'arcane_dash', streamed = true, scale = 0.65 },
             { 'scr_xt_trip', 'scr_xt_appear_smoke', scale = 1.0 },
+            { 'scr_srr_hal', 'scr_srr_hal_appear_smoke_pug', scale = 0.8 },
             { 'scr_powerplay', 'scr_powerplay_beast_appear', tint = true, scale = 1.0 },
             { 'scr_rcbarry2', 'scr_clown_appears', tint = true, scale = 1.0 },
         } },
         -- small hit puff
         hit = { looped = false, list = {
+            { 'rnt_mg_arcane', 'arcane_hit', streamed = true, scale = 0.7 },
             { 'scr_sum2_hal', 'scr_sum2_hal_rider_death_greyblack', scale = 0.5 },
             { 'scr_rcbarry2', 'scr_clown_appears', tint = true, scale = 0.35 },
         } },
-        -- huge detonation (Ahriman)
+        -- the Shroud unfolding
         blast = { looped = false, list = {
-            { 'scr_xm_orbital', 'scr_xm_orbital_blast', tint = true, scale = 0.6 },
-            { 'scr_powerplay', 'scr_powerplay_beast_appear', tint = true, scale = 4.0 },
-            { 'scr_rcbarry2', 'scr_clown_appears', tint = true, scale = 4.0 },
+            { 'rnt_aw_arcane', 'arcane_blast', streamed = true, scale = 0.45 },
+            { 'scr_powerplay', 'scr_powerplay_beast_appear', tint = true, scale = 3.0 },
+            { 'scr_rcbarry2', 'scr_clown_appears', tint = true, scale = 3.0 },
         } },
     },
 }
 
--- DrawMarker colours (r, g, b, a) used for procedural visuals.
+-- Smoke, drawn by the resource itself (client/core/draw.lua). Tentacles, wisps and the
+-- Shroud are continuous ribbons of smoke, painted with textures/smoke.png and wisp.png.
+-- Colours are r, g, b, a (0-255). The violets are the "shadow" and "uv" colours of the
+-- werewolf-spellcraft resource, so both resources read as one family.
 Config.Draw = {
-    shadow    = { 6, 2, 10, 215 },     -- tentacles, spheres
-    shadowSoft= { 10, 4, 16, 120 },
-    accent    = { 110, 20, 150, 170 }, -- violet rim light
-    danger    = { 170, 20, 40, 190 },  -- warnings / Ahriman ring
-    target    = { 160, 60, 220, 190 }, -- targeting reticle
-    sphereScale = 1.0,                 -- DrawMarker sphere (type 28) scale per metre of radius. If spheres look half-size in game, set 2.0
+    smoke   = { 6, 2, 10, 235 },      -- the body of every tentacle, wisp and column: near-black
+    halo    = { 70, 40, 120, 110 },   -- soft violet edge round the smoke (what you see at night)
+    pitch   = { 20, 16, 26 },         -- pools of pitch on the ground
+    accent  = { 150, 80, 255, 150 },  -- thin rings only the caster sees
+    target  = { 150, 80, 255, 190 },  -- targeting reticle
+    thickness    = 3.6,               -- smoke width per metre of tentacle radius (soft edges look thinner than they are)
+    strands      = 2,                 -- thin strands winding round each tentacle (0 = none, cheaper)
+    pools        = true,              -- black pools on the ground under tentacles and where you step out
+    maxPools     = 12,
+    maxTriangles = 3000,              -- hard cap on smoke triangles per frame
+    sight        = 160.0,             -- no smoke is drawn farther than this from the camera
 }
 
 -- Native game sounds: { soundName, soundSet }. Every pair is present in the GTA V
@@ -223,10 +238,7 @@ Config.Sounds = {
     hit        = { 'Hit_In', 'PLAYER_SWITCH_CUSTOM_SOUNDSET' },
     impact     = { 'MP_Impact', 'WastedSounds' },
     flash      = { 'MP_Flash', 'WastedSounds' },
-    camIn      = { 'FocusIn',  'HintCamSounds' },
-    camOut     = { 'FocusOut', 'HintCamSounds' },
     visionOn   = { 'Thermal_On',  'CAR_STEAL_2_SOUNDSET' },
-    visionOff  = { 'Thermal_Off', 'CAR_STEAL_2_SOUNDSET' },
     tick       = { 'TIMER_STOP', 'HUD_MINI_GAME_SOUNDSET' },
     lash       = { 'Beast_Attack', 'DLC_AR_Beast_Soundset' },
     land       = { 'Beast_Jump_Land', 'DLC_AR_Beast_Soundset' },
@@ -238,7 +250,6 @@ Config.Sounds = {
 Config.Screen = {
     activatePostfx = 'FocusIn',
     teleportPostfx = 'SwitchShortNeutralIn',
-    blastPostfx    = 'ExplosionJosh3',
 }
 
 -------------------------------------------------------------------------------
@@ -266,16 +277,17 @@ Config.Powers = {
         everyoneIgnore  = true,   -- AI ignores you entirely (strong stealth)
     },
 
-    -- •• Shroud of Night (V20 p.189): a sphere of absolute darkness at the aimed point.
+    -- •• Shroud of Night (V20 p.189): a cloud of absolute darkness at the aimed point. It stays where
+    -- it is cast. The caster sees straight through it; everyone else inside sees nothing at all.
     ShroudOfNight = {
         duration = 45, cooldown = 15, blood = 1, range = 50.0,
-        radius       = 7.0,
-        moveSpeed    = 5.0,       -- m/s while holding the move key
-        darkness     = 1.0,       -- timecycle strength inside (0..1)
-        timecycle    = 'superDARK',
-        npcAccuracy  = 2,
-        casterImmune = false,     -- false so you can walk in and see the effect yourself
-        npcsFlee     = true,      -- V20: mortals inside panic and flee
+        radius        = 7.0,
+        darkness      = 1.0,      -- how black the screen is for anyone inside (1.0 = complete darkness)
+        timecycle     = 'superDARK', -- also applied inside, so the dark fades in instead of snapping
+        casterSees    = true,     -- the caster is never blinded and sees only a faint outline of the cloud
+        outsideOpacity = 0.9,     -- how solid the smoke looks to OTHER people standing outside (0 = just wisps)
+        npcAccuracy   = 2,
+        npcsFlee      = true,     -- V20: mortals inside panic and flee
     },
 
     -- ••• Arms of the Abyss (V20 p.189): tentacles erupt in front of you and constrict anyone near.
@@ -317,76 +329,12 @@ Config.Powers = {
         timecycle   = 'DrivingFocusDark',
     },
 
-    -- ••••• • The Darkness Within (V20 p.191): a stream of shadow drains a target's life into you.
-    DarknessWithin = {
-        duration = 12, cooldown = 15, blood = 1, range = 25.0,
-        breakRange = 32.0,        -- link breaks beyond this
-        dps        = 12,
-        healRatio  = 0.5,         -- caster heals this fraction of damage dealt (V20: half)
-        breakOnDamage = false,    -- V20: the darkness returns if you are attacked (off: easier to test)
-        tick       = 0.5,
-    },
-
-    -- ••••• • Shadow Perspective (Lore of the Clans p.124): shift your senses to a shadow in sight.
-    ShadowPerspective = {
-        duration = 60, cooldown = 10, blood = 1, range = 80.0,
-        height    = 1.4,          -- camera height above the aimed point
-        timecycle = 'NG_filmnoir_BW01',
-        bodyAlpha = 150,
-        returnOnDamage = false,   -- book: she would not feel an attack on her body. true = snap back when hurt
-    },
-
     -- ••••• • Shadowstep (V20 p.191): step through shadow to the aimed point – or pull an aimed ped to you.
+    -- The only elder power kept.
     Shadowstep = {
         duration = 0, cooldown = 4, blood = 0, range = 30.0,
         pullOnPed = true,         -- aiming at a ped pulls them to you instead
         fadeMs    = 140,
-    },
-
-    -- ••••• •• Shadow Lair (Lore of the Clans p.124): pause mid-Shadowstep in the void.
-    ShadowLair = {
-        duration = 30, cooldown = 15, blood = 1, range = 30.0,  -- range: where you may emerge (as Shadowstep)
-        timecycle = 'LostTimeDark',
-    },
-
-    -- ••••• •• Shadow Twin (V20 p.191): a living shadow clone that fights for you.
-    ShadowTwin = {
-        duration = 90, cooldown = 30, blood = 2,
-        health   = 300,
-        alpha    = 170,
-        weapon   = 'WEAPON_KNIFE',
-        accuracy = 60,
-        backlash = 30,            -- damage the caster takes when the twin dies
-        leash    = 40.0,          -- twin teleports back beyond this distance
-    },
-
-    -- ••••• ••• Oubliette (V20 p.192): imprison a target inside a shadow cell; they suffocate.
-    Oubliette = {
-        duration = 15, cooldown = 20, blood = 2, range = 30.0,
-        dps        = 4,
-        cageRadius = 1.1,
-        timecycle  = 'fp_vig_black', -- what the victim sees
-    },
-
-    -- ••••• ••• Shadow Watchtower (Lore of the Clans p.124): merge with a shadow; shift between shadows.
-    ShadowWatchtower = {
-        duration = 60, cooldown = 20, blood = 3,
-        alpha      = 25,          -- "an indistinct shadow"
-        shiftRange = 25.0,        -- how far away the next shadow may be
-        timecycle  = 'glasses_Darkblue',
-        tcStrength = 0.5,
-    },
-
-    -- ••••• •••• Ahriman's Demesne (V20 p.192): channel, then detonate a storm of shadow.
-    AhrimansDemesne = {
-        duration = 0, cooldown = 45, blood = 4,
-        channel        = 3.0,     -- seconds of channel
-        radius         = 16.0,
-        damage         = 150,     -- at the centre; falls off to 50% at the edge
-        vehicleDamage  = 650.0,   -- engine/body health removed from vehicles
-        force          = 22.0,
-        affectCaster   = false,
-        explosions     = false,   -- true = also spawn real (damaging) explosions on vehicles
     },
 
     ---------------------------------------------------------------------------
@@ -403,7 +351,8 @@ Config.Powers = {
     -- Armor of the Abyss (Obtenebration •••, Fortitude •••): a suit of hardened shadow.
     ArmorOfTheAbyss = {
         duration = 60, cooldown = 30, blood = 1,
-        damageTaken = 0.35,       -- weapon/melee damage multiplier while armoured
+        damageTaken = 0.65,       -- weapon/melee damage multiplier while armoured (0.65 = 35% less damage)
+        armorFill   = 1.0,        -- on cast, your armour bar is filled to this share of its maximum (1.0 = full, 0 = leave it)
         alpha       = 235,
     },
 
@@ -415,6 +364,7 @@ Config.Powers = {
     },
 
     -- Shadow Mark (Dominate •••, Obtenebration ••••• •): Shadowstep to a marked person anywhere.
+    -- It builds on Shadowstep. To drop it, add ShadowMark = true to Config.DisabledPowers.
     ShadowMark = {
         duration = 600, cooldown = 10, blood = 1, range = 30.0,
         fadeMs       = 220,

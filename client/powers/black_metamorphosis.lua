@@ -2,7 +2,7 @@
 -- •••• Black Metamorphosis – your body blackens into living shadow armour. Tentacles sprout from
 -- your back; you take far less damage and hit far harder. [H] lashes every tentacle forward,
 -- hurling everyone in front of you.
--- Visible in 10s: charred, dark-tinted body with an aura, four tentacles swaying behind you;
+-- Visible in 10s: charred, dark-tinted body with an aura, four arms of smoke swaying behind you;
 -- press H near a dummy and it is thrown.
 
 local function backTentacles(ped, n, t, lashK, lashRange)
@@ -18,7 +18,7 @@ local function backTentacles(ped, n, t, lashK, lashRange)
         local tip = idle + (strike - idle) * lashK
         Draw.Tentacle(base, tip, t, {
             seg = 12, r0 = 0.11, r1 = 0.035, sway = 0.25 * (1.0 - lashK) + 0.05,
-            phase = i * 2.1, lift = 0.5, accentEvery = 4,
+            phase = i * 2.1, lift = 0.5,
         })
     end
 end
@@ -35,8 +35,8 @@ RegisterPower({
             defense = cfg.damageTaken, meleeDefense = cfg.damageTaken, meleeDamage = cfg.meleeDamage,
         })
         ctx:fxBone('aura', ped, Bones.spine, 0.9)
-        ctx:fxBone('wisp', ped, Bones.lHand, 0.6)
-        ctx:fxBone('wisp', ped, Bones.rHand, 0.6)
+        ctx:fxBone('hand', ped, Bones.lHand, 0.6)
+        ctx:fxBone('hand', ped, Bones.rHand, 0.6)
         ctx:burst('appear', GetEntityCoords(ped), 1.0)
         Screen.Postfx('BeastTransition', 900)
         Screen.Shake('SMALL_EXPLOSION_SHAKE', 0.2)

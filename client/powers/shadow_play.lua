@@ -11,7 +11,7 @@ RegisterPower({
 
     onStart = function(ctx)
         local ped, cfg = ctx.ped, ctx.cfg
-        for _, b in ipairs({ Bones.lHand, Bones.rHand }) do ctx:fxBone('wisp', ped, b, 0.8) end
+        for _, b in ipairs({ Bones.lHand, Bones.rHand }) do ctx:fxBone('hand', ped, b, 0.8) end
         for _, b in ipairs({ Bones.lFoot, Bones.rFoot }) do ctx:fxBone('wisp', ped, b, 0.6) end
         ctx:fxBone('mist', ped, Bones.head, 0.35)
         ctx:mods({ noise = cfg.noise, ignored = cfg.everyoneIgnore, shadeFx = 'wisps' })

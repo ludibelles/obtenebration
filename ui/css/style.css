@@ -52,17 +52,8 @@ html, body {
 #flash.on { animation: flash var(--ms, 400ms) ease-out forwards; }
 @keyframes flash { 0% { opacity: .85; } 100% { opacity: 0; } }
 
-/* Shadow Lair: the realm outside existence */
-#void { background: radial-gradient(ellipse at 50% 60%, #07030c 0%, #020104 55%, #000 100%); animation: fadeIn .5s ease-out; }
-#void i {
-  position: absolute; width: 60vmax; height: 60vmax; left: 50%; top: 50%; margin: -30vmax; border-radius: 50%;
-  background: radial-gradient(circle, rgba(70,20,110,.16) 0%, transparent 60%);
-  animation: drift 14s ease-in-out infinite alternate;
-}
-#void i:nth-child(2) { animation-duration: 19s; animation-delay: -6s; background: radial-gradient(circle, rgba(30,10,60,.22) 0%, transparent 55%); }
-#void i:nth-child(3) { animation-duration: 23s; animation-delay: -11s; width: 40vmax; height: 40vmax; margin: -20vmax; }
-@keyframes drift { 0% { transform: translate(-18vw, -10vh) scale(.8); } 100% { transform: translate(16vw, 12vh) scale(1.25); } }
-.void-word { position: absolute; left: 50%; bottom: 18vh; transform: translateX(-50%); font-family: 'Cinzel', serif; letter-spacing: .5em; color: rgba(160,110,210,.35); font-size: 14px; }
+/* Inside someone else's Shroud of Night: the whole screen is black (opacity = how complete) */
+#dark { opacity: 0; background: #000; transition: opacity .45s var(--ease); }
 
 #hud { position: fixed; inset: 0; pointer-events: none; transition: opacity .25s; }
 #hud.off { opacity: 0; }
@@ -146,7 +137,6 @@ html, body {
 .bar-label { font-family: 'Cinzel', serif; font-size: 13px; text-align: center; margin-bottom: 5px; letter-spacing: .05em; text-shadow: 0 1px 6px #000; }
 .bar-track { height: 8px; border-radius: 6px; background: rgba(10,6,16,.75); border: 1px solid var(--panel-edge); overflow: hidden; }
 .bar-fill { height: 100%; width: 0; background: linear-gradient(90deg, #4a0f6b, var(--accent-hi)); box-shadow: 0 0 12px var(--accent-hi); }
-#channel .bar-fill { background: linear-gradient(90deg, #5c0d1d, var(--danger)); box-shadow: 0 0 12px var(--danger); }
 #struggle .bar-label { color: var(--warn); }
 
 #hotbarRow { display: flex; align-items: flex-end; gap: 14px; }

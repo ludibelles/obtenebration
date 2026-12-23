@@ -1,8 +1,7 @@
 -- client/core/shade.lua
 -- Persistent "shadow look" of an entity, synced through a replicated state bag key
 -- `obtShade` = { a = alpha|nil, s = scorched bool, fx = 'aura'|'cloud'|'wisps'|'trail'|nil, inv = bool }.
---   * Local player: set on LocalPlayer.state (Mods does this automatically).
---   * Spawned entities (Shadow Twin): set on Entity(ent).state by the owner.
+--   Set on LocalPlayer.state (Mods does this automatically).
 -- Every other client applies the look locally (alpha, scorched shader, bone-attached aura),
 -- because alpha and shader flags are not reliably synced by the game itself.
 
@@ -14,7 +13,7 @@ local tracked = {}  -- bagName -> { ent, value, owner = fx owner key }
 local FX_FOR = {
     aura  = { { 'aura', Bones.spine, 0.9 } },
     cloud = { { 'cloud', Bones.spine, 1.0 } },
-    wisps = { { 'wisp', Bones.lHand, 0.7 }, { 'wisp', Bones.rHand, 0.7 } },
+    wisps = { { 'hand', Bones.lHand, 0.7 }, { 'hand', Bones.rHand, 0.7 } },
     trail = { { 'trail', nil, 1.0 } },
 }
 
@@ -74,8 +73,6 @@ AddStateBagChangeHandler(KEY, nil, function(bagName, _, value)
         if entry and sameValue(entry.value, value) then return end
         local ent = resolve(bagName)
         if not ent then return end
-        -- an entity we own (Shadow Twin) was already styled by the power itself
-        if bagName:sub(1, 7) == 'entity:' and NetworkGetEntityOwner(ent) == PlayerId() and Shade.IsMine(ent) then return end
         if not entry then
             entry = { owner = 'shade:' .. bagName }
             tracked[bagName] = entry
@@ -128,22 +125,6 @@ function Shade.SetSelf(e)
     if sameValue(v, lastSelf) then return end
     lastSelf = v
     LocalPlayer.state:set(KEY, v, true)
-end
-
-local mine = {}  -- entities whose look we styled locally
-function Shade.IsMine(ent) return mine[ent] == true end
-
----Style an entity we own and replicate the look to everyone else.
-function Shade.SetEntity(ent, v)
-    if not ent or not DoesEntityExist(ent) then return end
-    mine[ent] = v ~= nil or nil
-    if v then
-        if v.a and v.a < 255 then SetEntityAlpha(ent, v.a, false) end
-        SetEntityRenderScorched(ent, v.s == true)
-    end
-    if NetworkGetEntityIsNetworked(ent) then
-        Entity(ent).state:set(KEY, v, true)
-    end
 end
 
 AddEventHandler('onResourceStop', function(res)

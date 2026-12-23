@@ -271,11 +271,16 @@ RegisterCommand('obt_fx', function(_, args)
         for _, name in ipairs(slots) do
             local s = Config.FX.slots[name]
             for _, c in ipairs(s.list) do
-                total = total + 1
-                local ok, msg = Fx.TestPair(c[1], c[2], at, s.looped, 1400)
-                if ok then okN = okN + 1 end
-                chat(ok and { 120, 230, 140 } or { 255, 90, 90 }, ('[%s] %s %s/%s – %s'):format(name, ok and 'OK' or 'FAIL', c[1], c[2], msg))
-                Wait(1500)
+                local ok, msg = Fx.TestPair(c[1], c[2], at, s.looped, 1400, c.streamed)
+                if c.streamed and not ok then
+                    -- optional: only there while another resource streams it
+                    chat({ 170, 170, 180 }, ('[%s] SKIP %s/%s – optional, not streamed on this server'):format(name, c[1], c[2]))
+                else
+                    total = total + 1
+                    if ok then okN = okN + 1 end
+                    chat(ok and { 120, 230, 140 } or { 255, 90, 90 }, ('[%s] %s %s/%s – %s'):format(name, ok and 'OK' or 'FAIL', c[1], c[2], msg))
+                    Wait(1500)
+                end
             end
         end
         chat({ 180, 120, 255 }, ('Particle test done: %d/%d candidates work.'):format(okN, total))
@@ -307,6 +312,9 @@ RegisterCommand('obt_debug', function()
             local st = Fx.Stats()
             lines[#lines + 1] = ('Particles: %d looped / %d owners / %d fallbacks'):format(st.looped, st.owners, st.fallbacks)
             lines[#lines + 1] = 'Resolved: ' .. (#st.resolved > 0 and table.concat(st.resolved, ', ') or '—')
+            local ds = Draw.Stats()
+            lines[#lines + 1] = ('Smoke: %d / %d triangles · %s · pools %d'):format(ds.tris, ds.max,
+                ds.textured and 'textured' or 'plain strips', ds.pools)
             lines[#lines + 1] = ('Holds %d · Remote visuals %d · Dummies %d · Peds %d · Vehicles %d'):format(
                 Act.HoldCount(), Remote.Count(), #aliveDummies(), countPool('CPed'), countPool('CVehicle'))
             lines[#lines + 1] = ('Cam %s · TC idx %d · alpha %d · frozen %s · invincible %s'):format(

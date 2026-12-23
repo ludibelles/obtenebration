@@ -1,8 +1,10 @@
 # Obtenebration – standalone Lasombra shadow powers for FiveM
 
-Thirteen Obtenebration powers from *Vampire: The Masquerade 20th Anniversary Edition* and *Lore of the Clans*, plus four Obtenebration combination disciplines from *Lore of the Clans*. Every power has a visible, audible effect in GTA V using game natives only. No framework, character data, dice, database or setup is needed.
+The five core Obtenebration powers and Shadowstep from *Vampire: The Masquerade 20th Anniversary Edition*, plus four Obtenebration combination disciplines from *Lore of the Clans*. Every power has a visible, audible effect in GTA V. No framework, character data, dice, database or setup is needed.
 
-> **Honesty note:** this resource was written and statically checked outside the game: Lua 5.4 syntax, every native name, side and argument count, and every particle, sound, timecycle, post-fx, animation, camera-shake, model and weapon name were checked against the CitizenFX and GTA V data. It has **not** been run inside GTA V. Use `TESTING.md` and `/obt_all` for the first in-game pass.
+The darkness is drawn as smoke: every tentacle is one continuous strand of black smoke, and loose smoke rises in long wisps. The look matches the `werewolf-spellcraft` resource (same violet, same soft strips, same pools of pitch), so the two sit together on one server.
+
+> **Honesty note:** this resource was written and statically checked outside the game: Lua 5.4 syntax, every native name, side and argument count, and every particle, sound, timecycle, post-fx, animation, camera-shake, model and weapon name were checked against the CitizenFX and GTA V data. The smoke was also drawn in a software mock-up of the same maths to judge its shape. It has **not** been run inside GTA V. Use `TESTING.md` and `/obt_all` for the first in-game pass.
 
 ---
 
@@ -22,31 +24,27 @@ Thirteen Obtenebration powers from *Vampire: The Masquerade 20th Anniversary Edi
 
 | # | Power | Source | Use | What you see within ~10 s |
 |---|---|---|---|---|
-| • | **Shadow Play** | V20 p.188 | self, toggle | Black wisps on your hands, feet and head; a faint ring around you. Nearby NPCs panic, flee and can't aim. You are near-silent and the AI ignores you. |
-| •• | **Shroud of Night** | V20 p.189 | aim at ground | A black smoking sphere. Inside it the screen goes pitch dark and sways, NPCs can't aim and mortals flee. Hold **G** to drift it toward your crosshair. |
-| ••• | **Arms of the Abyss** | V20 p.189 | self | Four animated tentacles erupt 3 m ahead and grab anyone within 9 m: victims writhe, are pinned and take damage. Grabbed players mash **Space** to escape. **X** releases everyone. |
-| •••• | **Black Metamorphosis** | V20 p.189-190 | self, toggle | Your body turns charred and dark with an aura, and four tentacles sway from your back. You take 40 % damage and deal 2.5x melee damage. **H** lashes everything in front of you; nearby mortals flee. |
+| • | **Shadow Play** | V20 p.188 | self, toggle | Darkness curling in your hands, wisps at your feet and head; a faint ring around you. Nearby NPCs panic, flee and can't aim. You are near-silent and the AI ignores you. |
+| •• | **Shroud of Night** | V20 p.189 | aim at ground | A cloud of darkness that stays where you cast it. **You** see straight through it: only a faint ring and thin wisps mark its edge. **Anyone else inside sees nothing at all** (black screen) until they get out; NPCs inside can't aim and mortals flee. People outside see a mound of thick black smoke. |
+| ••• | **Arms of the Abyss** | V20 p.189 | self | Four arms of black smoke rise from a pool of pitch 3 m ahead and grab anyone within 9 m: victims writhe, are pinned and take damage. Grabbed players mash **Space** to escape. **X** releases everyone. |
+| •••• | **Black Metamorphosis** | V20 p.189-190 | self, toggle | Your body turns charred and dark with an aura, and four arms of smoke sway from your back. You take 40 % damage and deal 2.5x melee damage. **H** lashes everything in front of you; nearby mortals flee. |
 | ••••• | **Tenebrous Form** | V20 p.190 | self, toggle | You become a near-transparent smoke cloud: invulnerable to everything, faster, unarmed and ignored, and you pass through people and cars. |
-| ••••• • | **The Darkness Within** | V20 p.191 | target a ped | A flowing beam of shadow links your mouth to the target. Their health drains and you heal by half of it. |
-| ••••• • | **Shadow Perspective** | LotC p.124 | aim at a point | The camera moves to the aimed shadow and the image turns film-noir. Look around with the mouse; your body kneels, translucent. **E/Backspace** returns. As in the book, you don't feel blows to your body. |
-| ••••• • | **Shadowstep** | V20 p.191 | aim at a point **or** a ped | A quick fade with smoke at both ends: you step to the aimed point. Aim at a person and they are dragged to you instead. |
-| ••••• •• | **Shadow Lair** | LotC p.124 | aim at a point | Mid-step, you vanish into a black void outside existence: unseen, untouchable and unseeing. **E** emerges at the marked shadow, **Backspace** emerges where you entered. |
-| ••••• •• | **Shadow Twin** | V20 p.191 | self, toggle | A dark, translucent clone with an aura follows you and attacks whoever you free-aim at. If it dies, the backlash hurts you. |
-| ••••• ••• | **Oubliette** | V20 p.192 | target a ped | A rotating cage of shadow bars and a smoke column. The target is pinned, cowers and suffocates. A trapped player's screen goes black with a heartbeat. |
-| ••••• ••• | **Shadow Watchtower** | LotC p.124 | self, toggle | You dissolve into a dark smudge on the ground, almost indestructible. **E** lets you aim and shift to another shadow; **Backspace** re-forms you. |
-| ••••• •••• | **Ahriman's Demesne** | V20 p.192 | self (channel) | A 3 s channel with a growing red ring, shadow columns and rising shake, then a black blast: everything within 16 m is hurled and hurt, and vehicles are wrecked with their windows burst. |
+| ••••• • | **Shadowstep** | V20 p.191 | aim at a point **or** a ped | A quick fade, the dark closing where you left and opening where you arrive, a pool of pitch at both ends: you step to the aimed point. Aim at a person and they are dragged to you instead. |
+
+Shadowstep is the only elder power (six dots or more) in this resource. The others were removed on request: The Darkness Within, Shadow Perspective, Shadow Lair, Shadow Twin, Oubliette, Shadow Watchtower and Ahriman's Demesne.
 
 ### Combination Disciplines (Lore of the Clans)
 
 | Combination | Requires | Use | What you see |
 |---|---|---|---|
-| **Fear of the Dark** | Presence ••, Obtenebration •• (p.125) | self | Writhing shadow-shapes rise around up to 5 nearby people. NPCs flee and can't aim. A player victim's screen darkens and sways, with a heartbeat and shapes around them. |
-| **Armor of the Abyss** | Obtenebration •••, Fortitude ••• (p.124-125) | self, toggle | Strands of shadow rise and wrap you, then harden into dark smoking plates. You take 35 % damage. |
+| **Fear of the Dark** | Presence ••, Obtenebration •• (p.125) | self | Writhing shapes of smoke rise around up to 5 nearby people. NPCs flee and can't aim. A player victim's screen darkens and sways, with a heartbeat and shapes around them. |
+| **Armor of the Abyss** | Obtenebration •••, Fortitude ••• (p.124-125) | self, toggle | **Your armour bar is filled on cast.** Strands of smoke rise and wrap you, then harden into dark smoking plates. You take **35 % less damage** from weapons and fists while it lasts. |
 | **Shroud of Absence** | Obfuscate •••, Obtenebration ••• (p.125) | aim at ground | An area nobody looks at. People and cars inside are **not rendered** for anyone standing outside, and the AI ignores a player inside. Only the caster sees its faint outline. Hold **G** to walk it. |
-| **Shadow Mark** | Dominate •••, Obtenebration ••••• • (p.125) | target a ped, toggle | Marks a person with a purple ground sigil. While the mark lasts, press **J** to Shadowstep to their side from any distance. |
+| **Shadow Mark** | Dominate •••, Obtenebration ••••• • (p.125) | target a ped, toggle | Marks a person with a violet ring only you see. While the mark lasts, press **J** to Shadowstep to their side from any distance. It builds on Shadowstep, so it was kept; add `ShadowMark = true` to `Config.DisabledPowers` to drop it. |
 
 Not included, by your instruction or because there's nothing to see in GTA:
 
+* **The elder powers other than Shadowstep** (listed above) were removed on request.
 * **Shadow Steed** is in neither book, so it was removed.
 * **Bagman's Shelter** only works while sleeping through the day, against sunlight, and GTA has neither.
 * **Abyss Mysticism** rituals are rituals, not powers or combinations.
@@ -61,13 +59,13 @@ Where a book rule would remove the visible effect (for example dice rolls, Willp
 |---|---|
 | **F6** / `/obt` | Open or close the power wheel. Click a wedge to invoke it at once. Right-click an active power to end it. **1-9** in the wheel are hotbar slots. **Esc** closes. |
 | **1 - 9** | Hotbar slots (configurable). By default this also stops 1-9 from switching weapons; set `Config.Hotbar.blockWeaponKeys = false` to keep that. |
-| **E** / **Left mouse** | Confirm a target, leave a camera power, or emerge from the Shadow Lair. |
-| **Backspace** / **Esc** | Cancel targeting, leave a camera power, or return from the Lair to where you entered. |
-| **G** (hold) | Move Shroud of Night or Shroud of Absence toward your crosshair. |
+| **E** / **Left mouse** | Confirm a target. |
+| **Backspace** / **Esc** | Cancel targeting. |
+| **G** (hold) | Walk Shroud of Absence toward your crosshair. (Shroud of Night does not move.) |
 | **X** | Arms of the Abyss: release everyone. |
-| **H** | Black Metamorphosis: tentacle lash. |
+| **H** | Black Metamorphosis: lash with the arms of smoke. |
 | **J** | Shadow Mark: step to your mark. |
-| **Space** (mash) | Break free of a tentacle grab (as the victim). |
+| **Space** (mash) | Break free of an Arms of the Abyss grab (as the victim). |
 
 F6, 1-9 and J are FiveM key mappings, so each player can rebind them in *Settings > Key Bindings > FiveM*. The other keys are GTA control indices in `Config.Keys`.
 
@@ -83,8 +81,8 @@ Pressing a power that is already active turns it off.
 | `/obt_stop` | everyone | Emergency stop: ends all powers and resets every screen effect, camera, modifier and hold. |
 | `/obt_all` | dev | Self-test: fires every power in turn with automatic targets. It checks each power's effect, then checks its cleanup (alpha, camera, freeze, invincibility, visibility, fade, particles, entities), and prints PASS/FAIL to chat, F8 and an on-screen panel. It spawns a test dummy if there isn't one. |
 | `/obt_tp [clear]` | dev | Spawns a stand-still test dummy 5 m ahead (1000 HP, HP label overhead, max 3). `clear` removes them. |
-| `/obt_fx [slot \| asset effect [once]]` | dev | Plays every particle candidate 3 m ahead and reports OK/FAIL for each. Pass a slot name (`wisp`, `cloud`, ...) to test one slot, or an asset and effect pair to test any particle. |
-| `/obt_debug` | dev | Toggles an overlay: active powers with time left and particle/entity/camera counts, resolved particle slots, holds, remote visuals, camera and timecycle state, and recent errors. |
+| `/obt_fx [slot \| asset effect [once]]` | dev | Plays every particle candidate 3 m ahead and reports OK/FAIL for each (the optional streamed ones report SKIP when no resource streams them). Pass a slot name (`wisp`, `cloud`, ...) to test one slot, or an asset and effect pair to test any particle. |
+| `/obt_debug` | dev | Toggles an overlay: active powers with time left and particle/entity/camera counts, resolved particle slots, smoke triangles drawn, holds, remote visuals, camera and timecycle state, and recent errors. |
 | `obt_admin_stop <id> [powerId]` | server console / ACE | Stops a player's powers. |
 
 "dev" means anyone while `Config.DevMode = true`; otherwise players with the ACE `obtenebration.dev`.
@@ -103,7 +101,10 @@ Everything is in `config.lua` and commented. The main switches:
 * `Config.UI`: `reducedEffects` (softer shakes, vignettes and post-fx; no NUI animation), `volume`, HUD toggles, accent colour.
 * `Config.Sync.radius`: how far away other players see your effects (default 200 m).
 * `Config.Security`: server sanity limits (range tolerance, maximum damage per action, hold duration, rate limits).
-* `Config.FX`: particle candidate chains per slot. `Config.Sounds`: game sound names. `Config.Draw`: marker colours.
+* `Config.FX`: particle candidate chains per slot, and `streamed` (whether to use the arcane particles of `werewolf-spellcraft` when that resource is running). `Config.Sounds`: game sound names.
+* `Config.Draw`: the smoke. `smoke` and `halo` are its colours (body and violet edge), `thickness` and `strands` shape the tentacles, `pools` turns the pools of pitch on or off, `maxTriangles` and `sight` cap the cost.
+* `Config.Powers.ShroudOfNight`: `radius`, `darkness` (1.0 = complete), `casterSees`, `outsideOpacity`.
+* `Config.Powers.ArmorOfTheAbyss`: `damageTaken` (0.65 = 35 % less damage) and `armorFill` (1.0 = fill the armour bar on cast, 0 = leave it).
 * `Config.Powers.<Id>`: every number for every power (duration, cooldown, blood, range, damage, radius, speed...). Power defaults come from `Config.PowerDefaults`.
 * `Config.Hooks`: optional `onActivate` / `onDeactivate` callbacks, empty by default. A server `onActivate` that returns `false` vetoes an activation.
 
@@ -138,7 +139,9 @@ RegisterPower({
 
 Optionally add `Config.Powers.MyPower = { duration = 30, cooldown = 10, blood = 1, range = 30 }`. Everything registered through `ctx` is cleaned up automatically on toggle-off, expiry, death, respawn, `/obt_stop`, resource stop and disconnect. That covers `fxBone`/`fxAt`, `entity`, `cam`, `mods`, `tc`, `vignette`, `postfxLoop`, `loopSound`, `hint` and `on(fn)`.
 
-To show the effect to other players, call `ctx:relay('start', data)` and add `remote = { start, tick, stop }`. One-shot bursts (`ctx:burst`) are relayed automatically. Use `ctx:act(ped, 'damage'|'blast'|'freeze'|'grab'|'release'|'pull'|'flee'|'blind'|'terror', params)` for anything that changes another ped: it runs on whichever machine owns that ped.
+Smoke is drawn per frame from `onTick`: `Draw.Tentacle(base, tip, t, opts)` for one strand of smoke between two points, `Draw.Wisp(base, t, opts)` for a rising wisp, `Draw.Wisps(center, t, opts)` for a ring of them, and `Draw.Pool(pos, size, seconds)` for a pool of pitch on the ground.
+
+To show the effect to other players, call `ctx:relay('start', data)` and add `remote = { start, tick, stop }`. One-shot bursts (`ctx:burst`) are relayed automatically. Use `ctx:act(ped, 'damage'|'blast'|'grab'|'release'|'pull'|'flee'|'blind'|'terror', params)` for anything that changes another ped: it runs on whichever machine owns that ped.
 
 ---
 
@@ -148,9 +151,10 @@ To show the effect to other players, call `ctx:relay('start', data)` and add `re
 config.lua, shared/util.lua        settings, helpers (cooldown/blood rules, logging, hooks)
 server/state.lua, server/main.lua  authority: permissions, cooldowns, blood, validation, relays, cleanup
 client/core/                       ui · sfx · screen · fx · draw · mods · shade · act · targeting · remote · runner
-client/powers/*.lua                one file per power (13 + 4 combination disciplines)
+client/powers/*.lua                one file per power (6 + 4 combination disciplines)
 client/main.lua, client/dev.lua    wheel, hotbar, HUD state, exports · dev commands
 ui/                                NUI (HTML/CSS/JS), local fonts (SIL OFL), synthesized sounds
+textures/                          smoke.png, wisp.png – the two smoke textures (made by tools/make_textures.py)
 ```
 
 * **Server owns:** active powers, cooldowns, blood, expiry (`obt:forceStop`), `playerDropped` cleanup, and relaying visuals. It validates all client data:
@@ -159,8 +163,8 @@ ui/                                NUI (HTML/CSS/JS), local fonts (SIL OFL), syn
   * target players and network ids must exist and be in range
   * action parameters sanitised and capped
   * rate limits on actions and relays
-* **Client owns:** targeting, camera, particles, screen effects, animations, its own spawned entities and its own ped.
-* **Actions on other peds** (damage, freeze, grab, pull, flee, blind, terror) run on the machine that owns the ped. The server forwards them to the victim player, or to the NPC's network owner.
+* **Client owns:** targeting, camera, particles, drawn smoke, screen effects, animations, its own spawned entities and its own ped.
+* **Actions on other peds** (damage, grab, pull, flee, blind, terror) run on the machine that owns the ped. The server forwards them to the victim player, or to the NPC's network owner.
 * **Sync model:**
   * Persistent looks (alpha, charred shader, aura) travel in one replicated state bag key, `obtShade`, on the player or entity.
   * Transient visuals travel as targeted relays (`obt:rfx`) to players within `Config.Sync.radius`, never to everyone (`-1`).
@@ -175,19 +179,15 @@ ui/                                NUI (HTML/CSS/JS), local fonts (SIL OFL), syn
 | Toggle off / expiry | `Runner.Stop` runs the power's `onStop`, then its `ctx:on` cleanups, then stops particles, deletes entities, blends cameras back, clears focus, pops modifiers, releases timecycle/vignette/post-fx and sounds, and removes hints. The server relays `stop` to the audience and releases holds. |
 | Death / respawn | The tick loop notices a dead ped or a new ped and runs the same stop. |
 | Server expiry | The server sends `obt:forceStop` 3 s after the duration, as a safety net if the client tick never ran. |
-| Disconnect | `playerDropped` relays `stop` to the audience and releases every freeze or grab the player caused. Victims also time out their own holds locally. |
-| Resource stop | Every module stops its own state: powers, particles and assets, holds, remote visuals, modifiers, timecycles, cameras, screen fade, state bags and test dummies. |
+| Disconnect | `playerDropped` relays `stop` to the audience and releases every grab the player caused. Victims also time out their own holds locally. |
+| Resource stop | Every module stops its own state: powers, particles and assets, pools of pitch, holds, remote visuals, modifiers, timecycles, the darkness layer, cameras, screen fade, state bags and test dummies. |
 | `/obt_stop` | All of the above, client-side, at once. |
 
 Per power, beyond the shared path:
-* **Shroud of Night / Absence:** leave the darkness or stop hiding entities; pop the "inside" modifier.
-* **Arms:** release every grab.
-* **Oubliette:** release the victim.
+* **Shroud of Night:** lift the darkness from anyone it blinded.
+* **Shroud of Absence:** stop hiding entities; pop the "inside" modifier.
+* **Arms:** release every grab; take the pool of pitch away.
 * **Shadowstep / Shadow Mark:** fade the screen back in.
-* **Lair:** emerge at the entry point and hide the void.
-* **Twin:** delete the twin and clear its look.
-* **Perspective / Watchtower:** stop the kneel animation and close the shift picker.
-* **Ahriman:** stop the shake and the channel bar.
 
 ---
 
@@ -195,13 +195,13 @@ Per power, beyond the shared path:
 
 * **No dice, Willpower, generations or clans.** Every activation succeeds unless it is on cooldown, short of blood (opt-in) or has no valid target, as requested. Book numbers became fixed, configurable values: one blood point is a config cost, and "per success" became a config count (Arms tentacles, Fear of the Dark targets).
 * **"Must stand in shadow" / "line of sight" rules:** line of sight is honoured through raycast targeting. GTA has no per-pixel light query, so "standing in shadow" is not checked.
-* **Shadow Mark** marks any targetable person, because there is no Dominate in this resource.
-* **Shadow Lair** emerges at a shadow marked when you enter (the book's "different shadow" after Shadowstep), since you can't see out of the void to choose one later. It lasts 30 s instead of an hour so it can be tested; change `duration` in config.
-* **Shadow Watchtower** takes damage from nothing (the book exempts only sunlight, which GTA lacks). It is a toggle that lasts 60 s by default.
+* **Shadow Mark** marks any targetable person, because there is no Dominate in this resource. It is kept although it needs Obtenebration 6, because it only builds on Shadowstep.
 * **Tenebrous Form** lets you pass through people and vehicles near you (`SetEntityNoCollisionEntity`), but never turns off world collision, so you can't fall through the map. Climbing walls is not included.
-* **Ahriman's Demesne** spares the caster by default (`affectCaster = false`); the book says it destroys "friend and foe alike". Real explosions on vehicles are off by default (`explosions = false`) because they can chain-kill bystanders.
-* **The Darkness Within** heals half of what it drains (book). `breakOnDamage` (book: the darkness returns if you're attacked) is off by default to make testing easy.
-* **Shadow Perspective** doesn't return you when you're hurt (book). Set `returnOnDamage = true` to change that.
+* **Smoke, not balls.** Tentacles used to be chains of sphere markers. Each is now one continuous strip of smoke along the same moving curve (so they behave exactly as before): a wide violet edge, a frayed black body and a dense spine, with thin strands winding round it. Loose smoke is long rising wisps. No sphere markers are left anywhere.
+* **Uniform with `werewolf-spellcraft`.** Taken from it: the camera-facing soft textured strips, the violet (`70, 40, 120` and `150, 80, 255`), pools of pitch on the ground, and the rule that nothing is ever drawn *on* a ped. Its arcane particles (hand glow, aura, mist, collapse, dash, hit, blast) are the first choice for the matching effects here. Its runes, circles and glyphs are **not** used.
+* **The arcane particles are not bundled.** They are a third-party pack that `werewolf-spellcraft` streams. This resource plays them when that resource is running and falls back to the game's own smoke when it isn't, in whichever order the two start. Copying the files here would stream the same particle names twice. `Config.FX.streamed = false` turns this off.
+* **Shroud of Night stays put and is one-sided.** It no longer moves. The caster is never blinded and sees only its outline (`casterSees`). For everyone else inside, the whole screen is black, with the HUD kept on top so they can still open the wheel or see the toast telling them why. Outsiders see smoke; how solid is `outsideOpacity`.
+* **Armor of the Abyss** fills the armour bar to the player's maximum on cast and never lowers armour already there; the 35 % reduction applies to weapon and melee damage. The armour it filled is not taken back when the power ends.
 * **Target highlight never touches the ped.** Locking onto someone shows a bobbing chevron above them, two counter-rotating rings and a faint column at their feet (all `DrawMarker`), plus a "locked" crosshair in the NUI. Entity draw-outline natives are deliberately not used on peds or players: they proved unstable and crashed servers.
 * **Hotbar keys 1-9** override weapon-slot keys by default. NUI sounds are synthesized with WebAudio, and game sounds use verified native sound names. Fonts are bundled locally (Cinzel, Inter; SIL OFL, licences in `ui/fonts/`).
 
@@ -211,12 +211,15 @@ Per power, beyond the shared path:
 
 These were checked statically but can only be confirmed in GTA:
 
-* **Sphere marker size:** `DrawMarker` type 28 scale may read as radius or diameter depending on build. If shroud and cage spheres look half or double size, set `Config.Draw.sphereScale` (2.0 or 0.5).
-* **DLC particles:** the first candidates (`scr_sum2_hal`, `scr_srr_hal`, `scr_xt_trip`) need a recent game build. Each slot falls back to base-game smoke, then to a marker. `/obt_fx` shows which ones load on your server.
+* **The smoke itself:** tentacles, wisps and the Shroud are drawn with `DrawTexturedPoly` and two textures made at run time from `textures/*.png`. If the textures fail to load, plain dark strips are drawn instead (thinner and flatter, but still continuous). How dense the smoke reads against a bright sky or at night needs a look in game: tune `Config.Draw.smoke`, `halo` and `thickness`.
+* **Pools of pitch** use the game's splash decals tinted black (`AddDecal`). Some surfaces don't take decals; nothing breaks if one doesn't show.
+* **Complete darkness** is a black NUI layer. It covers the game and the minimap but not this resource's own HUD. Whether a blinded player can still be guided by game audio is up to GTA.
+* **Streamed arcane particles:** their names and scales were read from the `werewolf-spellcraft` source, not seen in game. They keep their own violet colour (they can't be tinted).
+* **DLC particles:** the game's own first candidates (`scr_sum2_hal`, `scr_srr_hal`, `scr_xt_trip`) need a recent game build. Each slot falls back to base-game smoke, then to drawn wisps. `/obt_fx` shows which ones load on your server.
 * **Timecycle fallback:** "invalid timecycle" detection uses `GetTimecycleModifierIndex() == -1`. If a modifier silently does nothing, the NUI vignette still darkens the screen.
 * **Alpha sync:** `SetEntityAlpha` on player peds is applied on every client through the `obtShade` state bag. The exact blend of alpha with the charred shader may look different from what is described here.
-* **NPC ownership migration:** an NPC that changes network owner during a grab or Oubliette is released by the new owner's local timeout, not instantly.
+* **NPC ownership migration:** an NPC that changes network owner during a grab is released by the new owner's local timeout, not instantly.
 * **Shroud of Absence:** relies on `SetEntityLocallyInvisible` every frame for entities inside. Vehicles with occupants hide their occupants too, but attached props of other resources may still render.
-* **Feel of the modifier natives** (`SetPlayerMeleeWeaponDamageModifier`, `SetPlayerWeaponDefenseModifier`, `SetPedMoveRateOverride`, `SetRunSprintMultiplierForPlayer`): names and argument counts are verified, but how much faster, stronger or tougher you feel needs tuning in game.
+* **Feel of the modifier natives** (`SetPlayerMeleeWeaponDamageModifier`, `SetPlayerWeaponDefenseModifier`, `SetPedMoveRateOverride`, `SetRunSprintMultiplierForPlayer`): names and argument counts are verified, but how much faster, stronger or tougher you feel needs tuning in game. `GetPlayerMaxArmour` is used for the armour fill; if it reports 0, 100 is used.
 
 No native used by this resource is missing from the CitizenFX natives database. The checker covers names, client/server side and argument counts, so there is no "unverified natives" list beyond the behavioural items above.

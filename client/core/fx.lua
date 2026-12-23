@@ -4,7 +4,9 @@
 --     asset/effect candidates; the first one that loads AND starts is cached.
 --   * Looped effects are attached to entity bones so they follow the ped/vehicle.
 --   * Every handle belongs to an OWNER (a power context key) and is cleaned up with it.
---   * If a whole chain fails, a DrawMarker fallback keeps the effect visible.
+--   * Candidates marked `streamed` are the arcane particles of the werewolf-spellcraft
+--     resource. They are tried first and simply skipped when no resource streams them.
+--   * If a whole chain fails, wisps of smoke (Draw.Wisp) keep the effect visible.
 
 Fx = {}
 
@@ -20,7 +22,8 @@ local capWarned = false
 local function k(c) return c[1] .. '/' .. c[2] end
 
 ---Load a ptfx asset (yields). Returns true when loaded.
-function Fx.LoadAsset(asset)
+---@param streamed boolean|nil the asset comes from another resource's stream folder, not the game
+function Fx.LoadAsset(asset, streamed)
     if HasNamedPtfxAssetLoaded(asset) then
         assets[asset] = true
         return true
@@ -31,7 +34,11 @@ function Fx.LoadAsset(asset)
     while not HasNamedPtfxAssetLoaded(asset) do
         if GetGameTimer() > deadline then
             assets[asset] = false
-            Obt.Log('warn', 'ptfx asset "%s" did not load (build too old?)', asset)
+            if streamed then
+                Obt.Log('debug', 'ptfx asset "%s" is not streamed on this server – using the game\'s own effects', asset)
+            else
+                Obt.Log('warn', 'ptfx asset "%s" did not load (build too old?)', asset)
+            end
             return false
         end
         Wait(0)
@@ -40,24 +47,32 @@ function Fx.LoadAsset(asset)
     return true
 end
 
+-- May this candidate be tried at all?
+local function usable(c)
+    return not bad[k(c)] and not (c.streamed and CFG.streamed == false)
+end
+
 -- Run `starter(candidate)` against the slot's chain. Returns result, candidate.
 local function run(slot, starter)
     local s = CFG.slots[slot]
     if not s or resolved[slot] == false then return nil end
 
-    -- already resolved: use it; a transient failure just means "fallback this time"
+    -- already resolved: use it; a transient failure just means "drawn wisps this time"
     if resolved[slot] then
         local c = s.list[resolved[slot]]
-        if Fx.LoadAsset(c[1]) then
+        if Fx.LoadAsset(c[1], c.streamed) then
             UseParticleFxAsset(c[1])
             local res = starter(c)
             if res then return res, c end
+            return nil
         end
-        return nil
+        -- its asset is gone (the resource that streamed it stopped): walk the chain again
+        bad[k(c)] = true
+        resolved[slot] = nil
     end
 
     for i, c in ipairs(s.list) do
-        if not bad[k(c)] and Fx.LoadAsset(c[1]) then
+        if usable(c) and Fx.LoadAsset(c[1], c.streamed) then
             UseParticleFxAsset(c[1])
             local res = starter(c)
             if res then
@@ -66,11 +81,11 @@ local function run(slot, starter)
                 return res, c
             end
             bad[k(c)] = true
-            Obt.Log('warn', 'ptfx %s failed to start – trying next candidate for "%s"', k(c), slot)
+            Obt.Log(c.streamed and 'debug' or 'warn', 'ptfx %s failed to start – trying next candidate for "%s"', k(c), slot)
         end
     end
     resolved[slot] = false
-    Obt.Log('warn', 'ptfx slot "%s": every candidate failed – DrawMarker fallback in use', slot)
+    Obt.Log('warn', 'ptfx slot "%s": every candidate failed – drawn wisps of smoke in use', slot)
     return nil
 end
 
@@ -91,7 +106,7 @@ local function clampScale(s, c)
 end
 
 -------------------------------------------------------------------------------
--- Fallback visuals (dark DrawMarker spheres) – drawn by one thread while needed
+-- Fallback visuals (drawn wisps of smoke) – one thread while any are needed
 -------------------------------------------------------------------------------
 local fallbackThread = false
 local function ensureFallbackThread()
@@ -100,6 +115,7 @@ local function ensureFallbackThread()
     CreateThread(function()
         while #fallbacks > 0 do
             local now = GetGameTimer()
+            local t = now / 1000.0
             for i = #fallbacks, 1, -1 do
                 local f = fallbacks[i]
                 local pos
@@ -114,15 +130,25 @@ local function ensureFallbackThread()
                 local alive = not f.dead and pos ~= nil and (not f.untilMs or now < f.untilMs)
                 if not alive then
                     table.remove(fallbacks, i)
-                else
-                    local r = f.radius
-                    if f.untilMs then -- burst: expand and fade
-                        local t = 1.0 - (f.untilMs - now) / f.life
-                        r = f.radius * (0.3 + t * 1.2)
-                    else
-                        r = r * (0.85 + 0.15 * math.sin(now / 180.0 + i))
+                elseif f.untilMs then
+                    -- a burst: strands flare up and outward, thinning as they go
+                    local k = 1.0 - (f.untilMs - now) / f.life
+                    for j = 1, 4 do
+                        local a = j * 1.571 + f.seed
+                        Draw.Wisp(pos, t, {
+                            height = f.radius * (0.7 + 1.6 * k), width = f.radius * 0.4, spread = f.radius * 0.5,
+                            lean = vector3(math.cos(a), math.sin(a), 0.0) * (f.radius * 1.1 * k),
+                            phase = f.seed + j * 1.9, alpha = 0.85 * (1.0 - k), seg = 6,
+                        })
                     end
-                    Draw.Sphere(pos, r, Config.Draw.shadowSoft)
+                else
+                    -- a lasting effect: two strands rising from the spot
+                    for j = 1, 2 do
+                        Draw.Wisp(pos, t, {
+                            height = f.radius * 4.5, width = f.radius * 0.9, spread = f.radius * 1.4,
+                            phase = f.seed + j * 2.3, alpha = 0.6, seg = 7,
+                        })
+                    end
                 end
             end
             Wait(0)
@@ -132,6 +158,7 @@ local function ensureFallbackThread()
 end
 
 local function addFallback(f)
+    f.seed = math.random() * 6.28
     table.insert(fallbacks, f)
     ensureFallbackThread()
     return f
@@ -260,10 +287,32 @@ function Fx.Stats()
 end
 
 -------------------------------------------------------------------------------
+-- Streamed candidates come from another resource. When one starts after us, give the
+-- slots that have such a candidate another go, so the order resources start in does not matter.
+-------------------------------------------------------------------------------
+AddEventHandler('onClientResourceStart', function(res)
+    if res == Obt.Resource or CFG.streamed == false then return end
+    SetTimeout(3000, function()
+        for name, s in pairs(CFG.slots) do
+            local cur = resolved[name] and s.list[resolved[name]]
+            if not (cur and cur.streamed) then
+                for _, c in ipairs(s.list) do
+                    if c.streamed and (assets[c[1]] == false or bad[k(c)]) then
+                        assets[c[1]] = nil
+                        bad[k(c)] = nil
+                        resolved[name] = nil
+                    end
+                end
+            end
+        end
+    end)
+end)
+
+-------------------------------------------------------------------------------
 -- Raw pair test (used by /obt_fx). Returns ok, message.
 -------------------------------------------------------------------------------
-function Fx.TestPair(asset, effect, coords, isLooped, ms)
-    if not Fx.LoadAsset(asset) then return false, 'asset did not load' end
+function Fx.TestPair(asset, effect, coords, isLooped, ms, streamed)
+    if not Fx.LoadAsset(asset, streamed) then return false, 'asset did not load' end
     UseParticleFxAsset(asset)
     if isLooped then
         local h = StartParticleFxLoopedAtCoord(effect, coords.x, coords.y, coords.z, 0.0, 0.0, 0.0, 1.0, false, false, false, false)
@@ -282,7 +331,7 @@ CreateThread(function()
     Wait(2000)
     for _, s in pairs(CFG.slots) do
         for _, c in ipairs(s.list) do
-            if Fx.LoadAsset(c[1]) then break end
+            if usable(c) and Fx.LoadAsset(c[1], c.streamed) then break end
         end
     end
 end)

@@ -114,7 +114,7 @@ local function EndPower(src, id, reason)
     for sid in pairs(a.audience) do
         if GetPlayerName(sid) then TriggerClientEvent('obt:rfx', sid, src, id, 'stop', {}) end
     end
-    -- safety: anything this power froze/grabbed is let go (victim clients also time out on their own)
+    -- safety: anyone this power grabbed is let go (victim clients also time out on their own)
     ReleaseHolds(src, id)
     Obt.Hook('onDeactivate', { side = 'server', source = src, id = id, reason = reason })
 end
@@ -226,7 +226,7 @@ RegisterNetEvent('obt:relay', function(id, phase, data)
 end)
 
 -------------------------------------------------------------------------------
--- Actions on peds the caster does not own (damage, freeze, pull...)
+-- Actions on peds the caster does not own (damage, grab, pull...)
 -------------------------------------------------------------------------------
 local num = function(v, lo, hi, def)
     v = tonumber(v)
@@ -237,8 +237,6 @@ end
 local SANITIZE = {
     damage  = function(p) return { amt = num(p.amt, 0, SEC.maxDamage, 0), ragdoll = num(p.ragdoll, 0, 5000, 0) } end,
     blast   = function(p) return { amt = num(p.amt, 0, SEC.maxDamage, 0), force = num(p.force, 0, 40, 10), from = Obt.T3(Obt.V3(p.from)) } end,
-    vblast  = function(p) return { amt = num(p.amt, 0, 1000, 0), force = num(p.force, 0, 40, 10), from = Obt.T3(Obt.V3(p.from)) } end,
-    freeze  = function(p) return { dur = num(p.dur, 0.5, SEC.maxHoldSeconds, 5), dps = num(p.dps, 0, 50, 0), tag = tostring(p.tag or ''):sub(1, 40), kind = tostring(p.kind or 'freeze'):sub(1, 16), tc = p.tc and tostring(p.tc):sub(1, 40) or nil } end,
     grab    = function(p) return { dur = num(p.dur, 0.5, SEC.maxHoldSeconds, 5), dps = num(p.dps, 0, 50, 0), tag = tostring(p.tag or ''):sub(1, 40), taps = num(p.taps, 1, 60, 12) } end,
     release = function(p) return { tag = tostring(p.tag or ''):sub(1, 40) } end,
     pull    = function(p) return { to = Obt.T3(Obt.V3(p.to)) } end,
@@ -290,7 +288,7 @@ RegisterNetEvent('obt:act', function(ref, action, params)
 
     -- remember holds so they are released if the caster drops or the power ends
     local p = State.Get(src)
-    if action == 'freeze' or action == 'grab' then
+    if action == 'grab' then
         local key = (targetSid and ('s' .. targetSid) or ('n' .. tostring(targetNet))) .. ':' .. params.tag
         p.holds[key] = { ref = targetSid and { sid = targetSid } or { net = targetNet }, tag = params.tag }
     elseif action == 'release' then
