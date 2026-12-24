@@ -8,10 +8,16 @@
 -- Visible in 10s: place it on the dummy – the dummy vanishes for you while you stand outside,
 -- and reappears when you step in (you are inside, so you see what's in there).
 
+local POOLS = { 'CPed', 'CVehicle' }
+local EMPTY = {}
+
+-- what stands inside the zone right now (looked up three times a second, see apply)
 local function scan(center, radius)
     local list = {}
-    for _, pool in ipairs({ 'CPed', 'CVehicle' }) do
-        for _, e in ipairs(GetGamePool(pool)) do
+    for p = 1, #POOLS do
+        local pool = GetGamePool(POOLS[p])
+        for i = 1, #pool do
+            local e = pool[i]
             if #(GetEntityCoords(e) - center) <= radius then list[#list + 1] = e end
         end
     end
@@ -23,7 +29,7 @@ local function apply(st, owner, center, radius)
     local me = PlayerPedId()
     local now = GetGameTimer()
     if now >= (st.nextScan or 0) then
-        st.nextScan = now + 200
+        st.nextScan = now + 300
         st.inside = scan(center, radius)
         local amIn = #(GetEntityCoords(me) - center) <= radius
         if amIn ~= st.amIn then
@@ -33,8 +39,11 @@ local function apply(st, owner, center, radius)
         end
     end
     if st.amIn then return end
-    for _, e in ipairs(st.inside or {}) do
-        if DoesEntityExist(e) and e ~= me then SetEntityLocallyInvisible(e) end
+    -- hiding only lasts for the frame it is asked in, so this part is per frame
+    local inside = st.inside or EMPTY
+    for i = 1, #inside do
+        local e = inside[i]
+        if e ~= me and DoesEntityExist(e) then SetEntityLocallyInvisible(e) end
     end
 end
 

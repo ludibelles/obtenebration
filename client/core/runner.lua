@@ -83,9 +83,11 @@ function Ctx:remaining() return self.endsAt and math.max(0, (self.endsAt - GetGa
 ---Wait while the power is alive. Returns false if it was stopped meanwhile.
 function Ctx:sleep(ms)
     local untilMs = GetGameTimer() + ms
-    while GetGameTimer() < untilMs do
+    while true do
         if not self.alive then return false end
-        Wait(0)
+        local left = untilMs - GetGameTimer()
+        if left <= 0 then break end
+        Wait(left < 50 and left or 50)      -- in steps: a stop is noticed within 50 ms, not polled every frame
     end
     return self.alive
 end
@@ -288,36 +290,48 @@ local DENY_TEXT = {
 -------------------------------------------------------------------------------
 -- Per-power tick loop: duration, death/respawn safety, onTick, stop requests
 -------------------------------------------------------------------------------
+-- onTick runs every frame by default. A power that has nothing to draw or block this frame
+-- says so by returning a number: the milliseconds until it wants to be called again.
+-- (false still means "I am done".)
 function Runner.TickLoop(ctx)
     local id, def = ctx.id, ctx.def
+    local onTick = def.onTick
     local startPed = PlayerPedId()
     local last = GetGameTimer()
+    local checkAt = 0
     while Runner.active[id] == ctx and ctx.alive do
         local now = GetGameTimer()
         local dt = (now - last) / 1000.0
         last = now
-        ctx.ped = PlayerPedId()
         if ctx.endsAt and now >= ctx.endsAt then
             Runner.Stop(id, 'expired') break
         end
-        if IsEntityDead(ctx.ped) and not def.surviveDeath then
-            Runner.Stop(id, 'death') break
+        if now >= checkAt then
+            -- death and a new ped (respawn) are looked for four times a second, not every frame
+            checkAt = now + 250
+            ctx.ped = PlayerPedId()
+            if IsEntityDead(ctx.ped) and not def.surviveDeath then
+                Runner.Stop(id, 'death') break
+            end
+            if ctx.ped ~= startPed then
+                Runner.Stop(id, 'respawn') break
+            end
         end
-        if ctx.ped ~= startPed then
-            Runner.Stop(id, 'respawn') break
-        end
-        if def.onTick then
-            local ok, ret = pcall(def.onTick, ctx, dt)
+        local wait = 250                    -- no onTick at all: only the checks above
+        if onTick then
+            local ok, ret = pcall(onTick, ctx, dt)
             if not ok then
                 report(id, 'onTick', ret)
                 Runner.Stop(id, 'error') break
             end
             if ret == false then ctx:finish('done') end
+            wait = type(ret) == 'number' and ret or 0
         end
         if ctx.stopRequested then
             Runner.Stop(id, ctx.stopReason) break
         end
-        Wait(0)
+        if wait > 0 and ctx.endsAt and now + wait > ctx.endsAt then wait = ctx.endsAt - now end   -- end on time
+        Wait(wait > 0 and wait or 0)
     end
 end
 
@@ -361,7 +375,7 @@ function Runner.Activate(id, opts)
     local function run()
         Runner.busy = id
         local finish = function(ok, reason, ctx)
-            Runner.busy = (Runner.busy == id) and nil or Runner.busy
+            if Runner.busy == id then Runner.busy = nil end   -- (not `a and nil or b`: that never clears)
             result = { ok = ok, reason = reason, ctx = ctx }
             done = true
         end

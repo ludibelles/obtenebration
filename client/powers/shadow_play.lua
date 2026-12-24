@@ -4,6 +4,8 @@
 -- Visible in 10s: black smoke trails from both hands/feet, a faint ring around you, nearby NPCs
 -- running away. Toggle: press again to end.
 
+local RING = { 60, 20, 90, 55 }
+
 RegisterPower({
     id = 'ShadowPlay', label = 'Shadow Play', dots = 1, icon = 'wisps', toggle = true,
     description = 'Wisps of darkness cling to you. You move unheard and unnoticed; nearby people panic and lose their aim.',
@@ -27,8 +29,7 @@ RegisterPower({
         local pos = GetEntityCoords(ped)
         local t = ctx:elapsed()
         -- faint pulsing ring of influence
-        Draw.Ring(pos - vector3(0.0, 0.0, 0.97), cfg.radius * (0.97 + math.sin(t * 2.0) * 0.03),
-            { 60, 20, 90, 55 }, t * 20.0)
+        Draw.Ring(pos - vector3(0.0, 0.0, 0.97), cfg.radius * (0.97 + math.sin(t * 2.0) * 0.03), RING, t * 20.0)
 
         local now = GetGameTimer()
         if now < ctx.store.nextScan then return end

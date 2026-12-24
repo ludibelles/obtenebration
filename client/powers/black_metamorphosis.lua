@@ -5,6 +5,9 @@
 -- Visible in 10s: charred, dark-tinted body with an aura, six long arms of smoke swaying behind you;
 -- press H near a dummy and it is thrown.
 
+-- one arm's settings for the renderer, refilled for each arm
+local ARM = { seg = 14, lift = 0.5 }
+
 local function backTentacles(ped, n, t, lashK, lashRange, len, girth)
     local f = GetEntityForwardVector(ped)
     local r = vector3(f.y, -f.x, 0.0)
@@ -18,10 +21,8 @@ local function backTentacles(ped, n, t, lashK, lashRange, len, girth)
             + up * (len * (0.55 - 0.2 * math.abs(side)) + math.sin(t * 2.0 + i) * 0.25)
         local strike = base + f * (lashRange * 0.75) + r * side * 1.6 + up * (math.sin(i) * 0.3)
         local tip = idle + (strike - idle) * lashK
-        Draw.Tentacle(base, tip, t, {
-            seg = 14, r0 = 0.11 * girth, r1 = 0.035 * girth, sway = 0.28 * (1.0 - lashK) + 0.05,
-            phase = i * 2.1, lift = 0.5, ent = ped,
-        })
+        ARM.r0, ARM.r1, ARM.sway, ARM.phase = 0.11 * girth, 0.035 * girth, 0.28 * (1.0 - lashK) + 0.05, i * 2.1
+        Draw.Tentacle(base, tip, t, ARM)
     end
 end
 
@@ -114,7 +115,9 @@ RegisterPower({
         lash = function(r) r.store.lashAt = GetGameTimer() end,
         tick = function(r)
             local ped = r:ped()
-            if ped == 0 or not DoesEntityExist(ped) or IsEntityDead(ped) then return end
+            -- the caster is not here (not streamed in, dead) or too far to see: look again later
+            if ped == 0 or not DoesEntityExist(ped) or IsEntityDead(ped) then return 250 end
+            if #(GetEntityCoords(ped) - Remote.me) > Remote.FAR then return 250 end
             local since = (GetGameTimer() - r.store.lashAt) / 1000.0
             local k = 0.0
             if since < 0.12 then k = since / 0.12 elseif since < 0.55 then k = 1.0 - (since - 0.12) / 0.43 end

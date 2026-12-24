@@ -51,7 +51,7 @@ local function step(ctx)
     SetEntityCoordsNoOffset(me, dest.x, dest.y, dest.z, false, false, false)
     RequestCollisionAtCoord(dest.x, dest.y, dest.z)
     local t = GetGameTimer() + 2500
-    while not HasCollisionLoadedAroundEntity(me) and GetGameTimer() < t do Wait(0) end
+    while not HasCollisionLoadedAroundEntity(me) and GetGameTimer() < t do Wait(50) end
     local g = Act.GroundAt(dest + vector3(0.0, 0.0, 1.0))
     SetEntityCoordsNoOffset(me, g.x, g.y, g.z + 0.05, false, false, false)
     if ped ~= 0 and DoesEntityExist(ped) then

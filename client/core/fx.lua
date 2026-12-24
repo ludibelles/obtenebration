@@ -7,7 +7,6 @@
 --   * Candidates marked `streamed` are the arcane particles of the werewolf-spellcraft
 --     resource. They are tried first and simply skipped when no resource streams them.
 --   * If a whole chain fails, wisps of smoke (Draw.Wisp) keep the effect visible.
---   * Fx.Quick / Fx.QuickStop are the bare emitters the smoke renderer builds tentacles from.
 
 Fx = {}
 
@@ -42,7 +41,7 @@ function Fx.LoadAsset(asset, streamed)
             end
             return false
         end
-        Wait(0)
+        Wait(50)        -- waiting for a file to load is not a per-frame job
     end
     assets[asset] = true
     return true
@@ -110,6 +109,8 @@ end
 -- Fallback visuals (drawn wisps of smoke) – one thread while any are needed
 -------------------------------------------------------------------------------
 local fallbackThread = false
+-- the settings of one drawn strand, refilled for each (no new table per strand per frame)
+local FLARE, STRAND = { seg = 6 }, { seg = 7, alpha = 0.6 }
 local function ensureFallbackThread()
     if fallbackThread then return end
     fallbackThread = true
@@ -136,19 +137,17 @@ local function ensureFallbackThread()
                     local k = 1.0 - (f.untilMs - now) / f.life
                     for j = 1, 4 do
                         local a = j * 1.571 + f.seed
-                        Draw.Wisp(pos, t, {
-                            height = f.radius * (0.7 + 1.6 * k), width = f.radius * 0.4, spread = f.radius * 0.5,
-                            lean = vector3(math.cos(a), math.sin(a), 0.0) * (f.radius * 1.1 * k),
-                            phase = f.seed + j * 1.9, alpha = 0.85 * (1.0 - k), seg = 6,
-                        })
+                        FLARE.height, FLARE.width, FLARE.spread = f.radius * (0.7 + 1.6 * k), f.radius * 0.4, f.radius * 0.5
+                        FLARE.lean = vector3(math.cos(a), math.sin(a), 0.0) * (f.radius * 1.1 * k)
+                        FLARE.phase, FLARE.alpha = f.seed + j * 1.9, 0.85 * (1.0 - k)
+                        Draw.Wisp(pos, t, FLARE)
                     end
                 else
                     -- a lasting effect: two strands rising from the spot
                     for j = 1, 2 do
-                        Draw.Wisp(pos, t, {
-                            height = f.radius * 4.5, width = f.radius * 0.9, spread = f.radius * 1.4,
-                            phase = f.seed + j * 2.3, alpha = 0.6, seg = 7,
-                        })
+                        STRAND.height, STRAND.width, STRAND.spread = f.radius * 4.5, f.radius * 0.9, f.radius * 1.4
+                        STRAND.phase = f.seed + j * 2.3
+                        Draw.Wisp(pos, t, STRAND)
                     end
                 end
             end
@@ -226,70 +225,6 @@ function Fx.AtCoord(owner, slot, coords, scale, rot)
         end
     end
     return track(owner, addFallback({ coords = coords, radius = 0.6 * (scale or 1.0), slot = slot }))
-end
-
--------------------------------------------------------------------------------
--- Quick emitters: what the smoke renderer (client/core/draw.lua) builds tentacles from.
--- Fx.Quick never waits and never falls back to anything: it either starts one looped effect
--- now or returns nil, so it is safe to call from a per-frame draw.
--------------------------------------------------------------------------------
-local resolving = {}   -- slot -> true while its working candidate is being looked for
-
----@param ent number|nil attach to this entity; x, y, z are then offsets in the entity's own space
----@return number|nil the game's handle of the looped effect
-function Fx.Quick(slot, x, y, z, scale, ent)
-    local s = CFG.slots[slot]
-    local idx = resolved[slot]
-    if not s or idx == false then return nil end
-    if not idx then
-        -- First use: find the candidate that works. That can mean waiting for an asset to load,
-        -- so it happens in a thread of its own, on a test effect far below the ground.
-        if not resolving[slot] then
-            resolving[slot] = true
-            CreateThread(function()
-                local at = GetEntityCoords(PlayerPedId())
-                local h = run(slot, function(c)
-                    local handle = StartParticleFxLoopedAtCoord(c[2], at.x, at.y, at.z - 40.0, 0.0, 0.0, 0.0, 0.1, false, false, false, false)
-                    if handle and handle ~= 0 and DoesParticleFxLoopedExist(handle) then return handle end
-                    if handle and handle ~= 0 then StopParticleFxLooped(handle, false) end
-                    return nil
-                end)
-                if h then StopParticleFxLooped(h, false) end
-                resolving[slot] = nil
-            end)
-        end
-        return nil
-    end
-    local c = s.list[idx]
-    if not HasNamedPtfxAssetLoaded(c[1]) then
-        resolved[slot] = nil          -- its asset went away: look again next time
-        return nil
-    end
-    if looped >= CFG.maxLooped then return nil end
-    UseParticleFxAsset(c[1])
-    local sc = clampScale(scale, c)
-    local h
-    if ent then
-        if not DoesEntityExist(ent) then return nil end
-        h = StartParticleFxLoopedOnEntity(c[2], ent, x, y, z, 0.0, 0.0, 0.0, sc, false, false, false)
-    else
-        h = StartParticleFxLoopedAtCoord(c[2], x, y, z, 0.0, 0.0, 0.0, sc, false, false, false, false)
-    end
-    if not (h and h ~= 0) then return nil end
-    if not DoesParticleFxLoopedExist(h) then
-        StopParticleFxLooped(h, false)
-        return nil
-    end
-    tint(h, c)
-    looped = looped + 1
-    return h
-end
-
----Stop an emitter started by Fx.Quick. Smoke already in the air fades by itself.
-function Fx.QuickStop(h)
-    if not h then return end
-    if DoesParticleFxLoopedExist(h) then StopParticleFxLooped(h, false) end
-    looped = math.max(0, looped - 1)
 end
 
 ---One-shot effect at coords (vanish/appear/hit/blast). Not owned: it ends by itself.

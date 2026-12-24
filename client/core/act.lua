@@ -32,7 +32,7 @@ local function loadDict(dict)
     local t = GetGameTimer() + 2000
     while not HasAnimDictLoaded(dict) do
         if GetGameTimer() > t then return false end
-        Wait(0)
+        Wait(50)        -- waiting for a file to load is not a per-frame job
     end
     return true
 end
@@ -131,7 +131,6 @@ end
 -------------------------------------------------------------------------------
 -- Holds (grabs) – one thread while any exist
 -------------------------------------------------------------------------------
-local holdThread = false
 
 local function pedHasOtherHold(ped, exceptKey)
     for key, h in pairs(holds) do
@@ -177,45 +176,61 @@ local function endHold(key, why)
     end
 end
 
+-- Controls a pinned player may not use: sprint, jump, attack, aim, move, cover, melee, weapon wheel.
+local HELD_CONTROLS = { 21, 22, 24, 25, 30, 31, 44, 140, 141, 142, 143, 257, 263 }
+
+-- Only a player who is held THEMSELVES needs this every frame (their controls have to be
+-- switched off again each frame). Holds on NPCs are looked at five times a second: enough for
+-- damage once a second and for noticing a dead or vanished victim.
+-- Every new hold starts a fresh thread (the older one ends when it wakes), so a player who is
+-- seized while the loop sleeps between two looks at an NPC is pinned at once.
+local holdGen = 0
 local function ensureHoldThread()
-    if holdThread then return end
-    holdThread = true
+    holdGen = holdGen + 1
+    local mine = holdGen
     CreateThread(function()
-        while next(holds) ~= nil do
+        while mine == holdGen and next(holds) ~= nil do
             local now = GetGameTimer()
             local me = PlayerPedId()
+            local everyFrame = false
             for key, h in pairs(holds) do
                 local ped = h.ped
-                if not DoesEntityExist(ped) or IsPedDeadOrDying(ped, true) then
-                    endHold(key, 'dead')
-                elseif now >= h.untilMs then
-                    endHold(key, 'timeout')
-                else
-                    -- damage over time, once per second
-                    if h.dps > 0 and now >= h.nextDmg then
-                        h.nextDmg = now + 1000
-                        ApplyDamageToPed(ped, math.floor(h.dps), false)
-                    end
-                    if h.self and ped == me then
-                        -- victim controls: pinned, can't attack; mash to struggle free
-                        for _, c in ipairs({ 21, 22, 24, 25, 30, 31, 44, 140, 141, 142, 143, 257, 263 }) do
-                            DisableControlAction(0, c, true)
+                local selfHeld = h.self and ped == me
+                if selfHeld then everyFrame = true end
+                if selfHeld or now >= (h.lookAt or 0) then
+                    h.lookAt = now + 200
+                    if not DoesEntityExist(ped) or IsPedDeadOrDying(ped, true) then
+                        endHold(key, 'dead')
+                    elseif now >= h.untilMs then
+                        endHold(key, 'timeout')
+                    else
+                        -- damage over time, once per second
+                        if h.dps > 0 and now >= h.nextDmg then
+                            h.nextDmg = now + 1000
+                            ApplyDamageToPed(ped, math.floor(h.dps), false)
                         end
-                        if IsDisabledControlJustPressed(0, Config.Keys.struggle) then
-                            h.done = h.done + 1
-                            Screen.Shake('SMALL_EXPLOSION_SHAKE', 0.06)
-                        end
-                        UI.Struggle(true, h.done / h.taps, 'Mash [SPACE] to break free')
-                        if h.done >= h.taps then
-                            TriggerServerEvent('obt:freed', h.from, h.tag)
-                            endHold(key, 'freed')
+                        if selfHeld then
+                            -- victim controls: pinned, can't attack; mash to struggle free
+                            for i = 1, #HELD_CONTROLS do DisableControlAction(0, HELD_CONTROLS[i], true) end
+                            if IsDisabledControlJustPressed(0, Config.Keys.struggle) then
+                                h.done = h.done + 1
+                                Screen.Shake('SMALL_EXPLOSION_SHAKE', 0.06)
+                            end
+                            if h.shown ~= h.done then
+                                -- the bar is told only when it changes, not sixty times a second
+                                h.shown = h.done
+                                UI.Struggle(true, h.done / h.taps, 'Mash [SPACE] to break free')
+                            end
+                            if h.done >= h.taps then
+                                TriggerServerEvent('obt:freed', h.from, h.tag)
+                                endHold(key, 'freed')
+                            end
                         end
                     end
                 end
             end
-            Wait(0)
+            Wait(everyFrame and 0 or 200)
         end
-        holdThread = false
     end)
 end
 
@@ -232,6 +247,8 @@ local function startHold(ped, p, fromSid)
     h.done = h.done or 0
     holds[key] = h
 
+    h.shown, h.lookAt = nil, 0
+    Act.Watch()
     Obt.Trace('hold start %s', describe(ped))
     h.anim = ANIM.writhe
     -- ClearPedTasksImmediately also takes a ped out of a vehicle seat and out of a ragdoll,
@@ -364,6 +381,7 @@ end
 -- Fear of the Dark: frightening shapes writhe in the shadows around the victim.
 -- NPCs run in terror; a player's own screen darkens, sways and fills with shapes.
 local terrorUntil = 0
+local SHAPE = { seg = 10, r0 = 0.2, r1 = 0.06, sway = 0.3, lift = 0.4 }   -- refilled for each shape
 EXEC.terror = function(ped, p, from)
     local secs = Obt.Num(p.dur, 1, 20, 8)
     local dur = math.floor(secs * 1000)
@@ -392,7 +410,8 @@ EXEC.terror = function(ped, p, from)
                 local a = sd.a + math.sin(t * 0.3 + i) * 0.4
                 local base = vector3(me.x + math.cos(a) * sd.d, me.y + math.sin(a) * sd.d, me.z - 0.95)
                 local tip = base + vector3(math.sin(t + sd.ph) * 0.4, math.cos(t * 0.8 + sd.ph) * 0.4, 1.8 + math.sin(t * 1.3 + sd.ph) * 0.4)
-                Draw.Tentacle(base, tip, t, { seg = 10, r0 = 0.2, r1 = 0.06, sway = 0.3, phase = sd.ph, lift = 0.4, ent = PlayerPedId() })
+                SHAPE.phase = sd.ph
+                Draw.Tentacle(base, tip, t, SHAPE)
             end
             Wait(0)
         end
@@ -414,28 +433,50 @@ end
 
 -- Restore NPC accuracy after blinding, and every few seconds look for an NPC that is still
 -- pinned although nothing here holds it (its owner changed, or a message was lost): let it go.
+--
+-- Looking through every ped costs a call or two per ped, so it is only done while a pinned NPC
+-- can exist at all: for a minute after anything of this resource happened near this player
+-- (a power of their own, someone else's visuals, an action or a hold arriving). Act.Watch()
+-- marks that moment. The rest of the time this thread wakes every two seconds and goes back
+-- to sleep.
+local watchUntil = 0
+function Act.Watch(ms)
+    local t = GetGameTimer() + (ms or 60000)
+    if t > watchUntil then watchUntil = t end
+end
+AddEventHandler('obt:stateChanged', function() Act.Watch() end)
+
 CreateThread(function()
     local sweepAt = 0
     while true do
-        Wait(500)
         local now = GetGameTimer()
-        for ped, b in pairs(blinded) do
-            if not DoesEntityExist(ped) then
-                blinded[ped] = nil
-            elseif now >= b.untilMs then
-                SetPedAccuracy(ped, b.acc)
-                blinded[ped] = nil
+        -- (also while a power of ours or anyone's visuals are still up, however long they last)
+        local watching = now < watchUntil or (Remote and Remote.Any()) or (Runner and next(Runner.active) ~= nil) or false
+        if not watching and next(blinded) == nil then
+            Wait(2000)
+        else
+            Wait(500)
+            now = GetGameTimer()
+            for ped, b in pairs(blinded) do
+                if not DoesEntityExist(ped) then
+                    blinded[ped] = nil
+                elseif now >= b.untilMs then
+                    SetPedAccuracy(ped, b.acc)
+                    blinded[ped] = nil
+                end
             end
-        end
-        if now >= sweepAt then
-            sweepAt = now + 4000
-            local me = PlayerPedId()
-            for _, ped in ipairs(GetGamePool('CPed')) do
-                if ped ~= me and IsEntityPositionFrozen(ped) and not IsPedAPlayer(ped) and not pedIsHeld(ped)
-                   and IsEntityPlayingAnim(ped, ANIM.writhe[1], ANIM.writhe[2], 3)
-                   and (not NetworkGetEntityIsNetworked(ped) or NetworkHasControlOfEntity(ped)) then
-                    Obt.Trace('sweep: freeing a leftover pinned %s', describe(ped))
-                    restore(ped, false)
+            if watching and now >= sweepAt then
+                sweepAt = now + 4000
+                local me = PlayerPedId()
+                local pool = GetGamePool('CPed')
+                for i = 1, #pool do
+                    local ped = pool[i]
+                    if ped ~= me and IsEntityPositionFrozen(ped) and not IsPedAPlayer(ped) and not pedIsHeld(ped)
+                       and IsEntityPlayingAnim(ped, ANIM.writhe[1], ANIM.writhe[2], 3)
+                       and (not NetworkGetEntityIsNetworked(ped) or NetworkHasControlOfEntity(ped)) then
+                        Obt.Trace('sweep: freeing a leftover pinned %s', describe(ped))
+                        restore(ped, false)
+                    end
                 end
             end
         end
@@ -453,6 +494,7 @@ RegisterNetEvent('obt:act', function(net, action, params, fromSid)
     else
         ent = PlayerPedId()
     end
+    Act.Watch()
     Act.Exec(ent, action, params, fromSid)
 end)
 
@@ -484,11 +526,19 @@ end)
 ---@param includePlayers boolean include other players' peds (default true)
 function Act.PedsNear(center, radius, includePlayers)
     local out, me = {}, PlayerPedId()
-    for _, ped in ipairs(GetGamePool('CPed')) do
-        if ped ~= me and not Targeting.ignore[ped] and Act.Eligible(ped)
-           and (includePlayers ~= false or not IsPedAPlayer(ped))
-           and #(GetEntityCoords(ped) - center) <= radius then
-            out[#out + 1] = ped
+    local pool = GetGamePool('CPed')
+    local cx, cy, cz, r2 = center.x, center.y, center.z, radius * radius
+    for i = 1, #pool do
+        local ped = pool[i]
+        if ped ~= me then
+            -- distance first: one call per ped. The other questions (a handful of calls each)
+            -- are only asked about the few that are close enough.
+            local c = GetEntityCoords(ped)
+            local dx, dy, dz = c.x - cx, c.y - cy, c.z - cz
+            if dx * dx + dy * dy + dz * dz <= r2 and not Targeting.ignore[ped] and Act.Eligible(ped)
+               and (includePlayers ~= false or not IsPedAPlayer(ped)) then
+                out[#out + 1] = ped
+            end
         end
     end
     return out

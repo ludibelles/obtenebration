@@ -1,16 +1,17 @@
 #!/usr/bin/env python3
-"""Draw the two smoke textures the resource paints its shadows with (textures/*.png).
+"""Draw the smoke textures the resource paints its shadows with (textures/*.png).
 
     python3 tools/make_textures.py        (needs numpy and Pillow)
 
-Both pictures are made from code, so they belong to this resource. They are white with an
+All pictures are made from code, so they belong to this resource. They are white with an
 alpha channel: the colour comes from the draw call (client/core/draw.lua).
 
   wisp.png   a soft strip: full in the middle, fading to nothing at both edges and both ends.
              Used for halos, thin strands and the long rising wisps.
   smoke.png  the same strip with billowing edges and churning density inside.
-             Used for the body of a tentacle or a column of darkness.
-
+             Used for a column of darkness.
+  limb.png   smoke.png with a dense spine laid over its middle and flattened into one picture:
+             the body of a tentacle. The game draws one strip where it used to draw two.
   puff.png   a round cloud: solid in the middle, with a billowing edge that fades out.
              Drawn facing the camera to give the Shroud of Night a heart nothing shows through.
 
@@ -70,7 +71,9 @@ def save(alpha, name):
 def wisp():
     w, h = 64, 256
     u = np.abs(np.linspace(-1.0, 1.0, w))[None, :]
-    save(((1.0 - u) ** 1.7) * ends(h, 0.14), 'wisp.png')
+    a = ((1.0 - u) ** 1.7) * ends(h, 0.14)
+    save(a, 'wisp.png')
+    return a
 
 
 def smoke():
@@ -86,7 +89,9 @@ def smoke():
     body = np.clip(body * 1.25 - (1.0 - body) * fray * 1.1, 0.0, 1.0)
     # denser and thinner patches inside, stretched along the strip
     churn = np.clip(0.52 + 0.80 * fbm(w, h, 2, 7, 4, rng), 0.0, 1.0)
-    save(body * churn * ends(h, 0.10), 'smoke.png')
+    a = body * churn * ends(h, 0.10)
+    save(a, 'smoke.png')
+    return a
 
 
 def puff():
@@ -104,8 +109,26 @@ def puff():
     save(np.clip(body * (1.0 - edge * fray * 0.9) * 1.15, 0.0, 1.0), 'puff.png')
 
 
+def limb(wisp_a, smoke_a):
+    """The body of a tentacle: the frayed strip and, over its middle 60 %, a dense soft spine.
+    Blended the way the game would blend the two strips drawn one over the other (the body at
+    the opacity of Config.Draw.smoke as shipped, 235 of 255; the spine at 0.85)."""
+    h, w = smoke_a.shape
+    v = np.linspace(0.0, wisp_a.shape[0] - 1.0, h)
+    v0 = np.floor(v).astype(int)
+    v1 = np.minimum(v0 + 1, wisp_a.shape[0] - 1)
+    rows = wisp_a[v0] * (1.0 - (v - v0))[:, None] + wisp_a[v1] * (v - v0)[:, None]
+    u = np.linspace(-1.0, 1.0, w) / 0.6
+    x = (np.clip(u, -1.0, 1.0) + 1.0) * 0.5 * (wisp_a.shape[1] - 1.0)
+    x0 = np.floor(x).astype(int)
+    x1 = np.minimum(x0 + 1, wisp_a.shape[1] - 1)
+    spine = (rows[:, x0] * (1.0 - (x - x0))[None, :] + rows[:, x1] * (x - x0)[None, :]) * (np.abs(u) <= 1.0)[None, :]
+    body = 235.0 / 255.0
+    both = 1.0 - (1.0 - smoke_a * body) * (1.0 - spine * 0.85)
+    save(both, 'limb.png')             # the body's opacity is IN the picture: the renderer draws it at 1.0
+
+
 if __name__ == '__main__':
     os.makedirs(OUT, exist_ok=True)
-    wisp()
-    smoke()
+    limb(wisp(), smoke())
     puff()

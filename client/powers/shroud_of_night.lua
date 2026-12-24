@@ -7,8 +7,8 @@
 --   The caster      sees the same cloud as a faint ghost and looks straight through it, from
 --                   outside and from inside. The caster is never blinded.
 --
--- The cloud is a ball of black (the game's sphere marker) with smoke round its foot. With
--- Config.Draw.mode = 'ribbons' it is built from drawn columns and discs of smoke instead.
+-- The cloud is drawn as a mass of columns of smoke with a solid heart (Config look = 'smoke'),
+-- or, cheaper, as one ball of black with smoke round its foot (look = 'dome').
 --
 -- Visible in 10s: cast it on the test dummy (/obt_tp). You see a faint dark cloud with the dummy
 -- still visible inside; a second player sees a black mass, and goes blind when they walk in.
@@ -20,27 +20,30 @@ local RINGS  = { { 0.0, 1 }, { 0.42, 6 }, { 0.82, 11 } }
 -- Discs of darkness stacked toward the viewer (share of the radius), so that people standing in
 -- the near half of the cloud are hidden as well as those in the middle.
 local LAYERS = { 0.0, 0.45, 0.8 }
--- Particle mode: smoke emitters round the foot of the dome.
+-- The 'dome' look: columns of smoke round the foot of the ball.
 local RIM = 6
+-- One column's settings, refilled for each column (nothing is kept between calls).
+local COL  = { grow = 0.3, fade = 0.75, seg = 8, tex = 'smoke' }
+local FOOT = { grow = 0.3, seg = 6, tex = 'smoke' }
 
 ---Draw the cloud for this viewer.
 ---@param opacity number 1.0 = nothing shows through, 0.1 = a faint ghost
 ---@param ghost boolean the caster's see-through version (one thin layer instead of a solid mass)
-local function drawCloud(center, radius, t, opacity, ghost)
+---@param look string|nil 'dome' = the cheap ball; anything else = columns of smoke
+local function drawCloud(center, radius, t, opacity, ghost, look)
     if opacity <= 0.004 then return end
     local gz = center.z - 0.5
 
-    if Draw.Mode() ~= 'ribbons' then
-        -- Particle smoke cannot be made solid, so the dark itself is the game's sphere marker:
-        -- one ball of black, exactly the size of the blind zone. Solid for everyone else, a
+    if look == 'dome' then
+        -- one ball of black, exactly the size of the blind zone: solid for everyone else, a
         -- faint ghost for the caster. Smoke round its foot hides the hard edge.
         Draw.Dome(center, radius, opacity)
         if not ghost then
+            FOOT.height, FOOT.width = radius * 0.5, radius * 0.45
             for i = 1, RIM do
                 local ang = (i / RIM) * pi * 2.0
-                Draw.Wisp(vector3(center.x + cos(ang) * radius * 0.92, center.y + sin(ang) * radius * 0.92, gz), t, {
-                    height = radius * 0.5, width = radius * 0.45, grow = 0.3,
-                })
+                FOOT.phase = i * 1.3
+                Draw.Wisp(vector3(center.x + cos(ang) * radius * 0.92, center.y + sin(ang) * radius * 0.92, gz), t, FOOT)
             end
         end
         return
@@ -55,7 +58,8 @@ local function drawCloud(center, radius, t, opacity, ghost)
         local v = Draw.CamTo(mid)
         local d = #v
         local dir = d > 0.01 and v / d or vector3(0.0, 1.0, 0.0)
-        for _, f in ipairs(LAYERS) do
+        for i = 1, #LAYERS do
+            local f = LAYERS[i]
             local off = math.min(radius * f, math.max(0.0, d - 0.8))   -- never behind the camera
             local chord = sqrt(1.0 - f * f)
             Draw.Puff(mid + dir * off, radius * 3.0 * chord, radius * 2.2 * chord, opacity)
@@ -63,27 +67,26 @@ local function drawCloud(center, radius, t, opacity, ghost)
     end
 
     -- its billowing outline: tall columns standing close together, highest in the middle
-    local a = ghost and opacity * 0.5 or opacity
+    COL.width, COL.spread, COL.alpha = radius * 0.68, radius * 0.1, ghost and opacity * 0.5 or opacity
     local j = 0
-    for _, ring in ipairs(RINGS) do
-        local f, count = ring[1], ring[2]
+    for r = 1, #RINGS do
+        local f, count = RINGS[r][1], RINGS[r][2]
+        local tall = radius * (0.5 + 0.8 * sqrt(1.0 - f * f))
+        COL.halo = (not ghost) and f > 0.8
         for i = 1, count do
             j = j + 1
             local ang = (i / count) * pi * 2.0 + f * 2.0 + sin(t * 0.2 + j) * 0.08
             local d = radius * f
-            Draw.Wisp(vector3(center.x + cos(ang) * d, center.y + sin(ang) * d, gz), t, {
-                height = radius * (0.5 + 0.8 * sqrt(1.0 - f * f)) * (1.0 + 0.14 * sin(j * 2.4)),
-                width = radius * 0.68, grow = 0.3, spread = radius * 0.1, fade = 0.75,
-                phase = j * 1.3, alpha = a, seg = 12, tex = 'smoke', halo = (not ghost) and f > 0.8,
-            })
+            COL.height, COL.phase = tall * (1.0 + 0.14 * sin(j * 2.4)), j * 1.3
+            Draw.Wisp(vector3(center.x + cos(ang) * d, center.y + sin(ang) * d, gz), t, COL)
         end
     end
 end
 
 -- The edge on the ground, for the caster only.
+local RING_COL = { Config.Draw.accent[1], Config.Draw.accent[2], Config.Draw.accent[3], 60 }
 local function drawRing(center, radius, t)
-    local c = Config.Draw.accent
-    Draw.Ring(center - vector3(0.0, 0.0, 0.47), radius, { c[1], c[2], c[3], 60 }, t * 10.0)
+    Draw.Ring(center - vector3(0.0, 0.0, 0.47), radius, RING_COL, t * 10.0)
 end
 
 -- Smoke particles at the heart and the edge of the cloud (not for the caster: they would hide it).
@@ -160,9 +163,9 @@ RegisterPower({
 
         if cfg.casterSees then
             drawRing(st.center, cfg.radius, t)
-            drawCloud(st.center, cfg.radius, t, cfg.casterOpacity, true)
+            drawCloud(st.center, cfg.radius, t, cfg.casterOpacity, true, cfg.look)
         elseif not insideEffect(ctx.key, st, st.center, cfg.radius, cfg) then
-            drawCloud(st.center, cfg.radius, t, cfg.outsideOpacity, false)
+            drawCloud(st.center, cfg.radius, t, cfg.outsideOpacity, false, cfg.look)
         end
 
         local now = GetGameTimer()
@@ -197,7 +200,7 @@ RegisterPower({
             local cfg = Obt.PowerCfg('ShroudOfNight')
             -- inside: nothing to draw, the screen is black
             if not insideEffect(r.key, st, st.center, st.radius, cfg) then
-                drawCloud(st.center, st.radius, r:elapsed(), cfg.outsideOpacity, false)
+                drawCloud(st.center, st.radius, r:elapsed(), cfg.outsideOpacity, false, cfg.look)
             end
         end,
         stop = function(r) leaveEffect(r.key, r.store) end,

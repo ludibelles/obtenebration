@@ -282,4 +282,49 @@ What this cannot promise: it was not run in GTA V, so the look of the particle s
 
 Checks: 45 client checks of the particle smoke, 139 of the rest (ribbon mode included), 25 server checks; Lua syntax, native names and argument counts, and all asset names verified as before.
 
+## 10. Changes in 2.4.0: the tentacles back, the fix built in, the loops put to sleep
+
+Requests, in order: "This totally took away all of the tentacles? Give me the tentacles back." · "Let's take a few steps back and go back to the way they were when they were causing crashes." · "Let's go ahead and input the fix for the crash without having to do all of the ribbons thing." · "Our loops are not optimized at all." · "We are chugging... be careful with our calls." · "Make sure that the cool sigils and lights aren't sacrificed too."
+
+### Smoke
+
+| Was (2.3.0) | Is (2.4.0) |
+|---|---|
+| Two renderers behind `Config.Draw.mode`; particle emitters by default | **One renderer: the drawn smoke of 2.2.** The particle mode, its emitter pool, `Fx.Quick`, the `limb` slot and the `ent` option are removed. Nothing to switch on. |
+| Ribbon mode: three strips per tentacle (edge, body, spine) plus two strands, every point of the curve in each | Edge and strands use every second point; the spine is baked into the body's texture (`textures/limb.png`, made by `tools/make_textures.py`). Same picture in a software render (mean difference 0.24 of 255 by day, 0.13 by night), **a third to a half fewer triangles** (table in `README.md`, *Performance*). |
+| Detail chosen from last frame's total | Detail chosen from what the last frame's smoke would cost at each of the four levels, so the level that fits is picked in one step and holds steady. |
+| Everything asked for was drawn | **Off-screen smoke is not drawn** (`Config.Draw.cull`): camera position, direction and field of view once per frame; a cone wide enough for a 32:9 screen plus a margin; anything within arm's reach of the camera always counts as seen. |
+| `/obt_smoke <n>` could raise the cap to 6,000 | The cap can only be lowered, or raised back to `Config.Draw.maxTriangles`. |
+| Shroud of Night: a sphere marker | The drawn cloud again, with 8 segments per column instead of 12 (382 triangles from outside instead of 702); the sphere stays as `look = 'dome'`. |
+| `Config.FX.streamed = false` | **`true`**: the arcane lights are back. They were one of the three crash suspects of section 8; one config line turns them off. |
+
+One alternative was tried and dropped: flattening edge, body and spine into a single coloured strip. It cost about the same as the layering above but gave scalloped edges, because a texture stretched over a quad is not interpolated in perspective and the error is largest in the middle of a wide strip, which is where the body's edge would sit.
+
+### Loops
+
+Every loop in the client was read and measured with a frame-by-frame scheduler that honours `Wait(ms)` and counts native calls, in a scene of 120 peds and 60 vehicles (`README.md`, *Performance*, has the table).
+
+| Loop | Was | Is |
+|---|---|---|
+| Weapon keys 1-9 (`client/main.lua`) | every frame, every player, forever: 9 calls | only for players who use powers, until 10 minutes after the last one; `'always'` and `false` are options |
+| HUD state (`client/main.lua`) | built and JSON-encoded 4 times a second, forever; a second loop for "death closes the wheel" | one loop; the state is not built while nothing is active, cooling down or being aimed |
+| Power tick (`client/core/runner.lua`) | every frame for every active power, with death and respawn checks each frame | checks 4 times a second; `onTick` may return the milliseconds until its next call |
+| Remote visuals (`client/core/remote.lua`) | every frame while any existed, plus a 2-second loop forever | one loop only while any exist; sleeps when no visual wants the next frame; a new visual or phase starts a fresh pass at once |
+| Timecycle (`client/core/screen.lua`) | every frame while a tint was on | ends when the fade has settled |
+| Modifiers (`client/core/mods.lua`) | every frame while any modifier was on | every frame only for move rate, no-fire, wetness and ghosting; otherwise twice a second |
+| Holds (`client/core/act.lua`) | every frame while anyone was held | every frame only for the held player themselves; NPCs 5 times a second |
+| Leftover-pinned-NPC sweep (`client/core/act.lua`) | every ped, every 4 s, every client, forever | only while a power is about and for a minute after |
+| Aiming (`client/core/targeting.lua`) | a raycast and a scan of every ped each frame, several calls per ped | about 16 looks a second, one call per ped before anything else |
+| `Act.PedsNear` | 6 to 8 calls per ped before the distance test | distance first |
+| Asset waits | polled every frame | polled every 50 ms |
+| Per-frame tables | option tables, control lists and victim lists rebuilt each frame | made once, refilled |
+
+### A bug found on the way
+
+`Runner.Activate` cleared its busy flag with `Runner.busy = (Runner.busy == id) and nil or Runner.busy`. In Lua `a and nil or b` is always `b`, so the flag was never cleared: after one cancelled aim or one refusal by the server, every further activation answered "busy" until the resource restarted. It is now a plain `if`. A check covers it.
+
+### Checked
+
+141 + 88 client checks and 25 server checks against stand-in natives; Lua syntax of all 28 files; every native's name, side and argument count; every asset name (the 7 arcane effects cannot be verified against game data, as before); no entity-outline native anywhere in the source or called in any test. Not run in GTA V.
+
 See README.md for the new architecture and TESTING.md for the in-game checklist.

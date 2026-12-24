@@ -6,6 +6,8 @@
 -- aim; players get a dark, swaying screen, a heartbeat and shadow-shapes writhing around them.
 -- Visible in 5s: tentacle-shapes rise around nearby NPCs (and the dummy), NPCs run away.
 
+local SHAPE = { seg = 9, r0 = 0.16, r1 = 0.05, sway = 0.35, lift = 0.3 }
+
 local function shapes(victims, t)
     for vi, ped in ipairs(victims) do
         if DoesEntityExist(ped) and not IsEntityDead(ped) then
@@ -13,8 +15,8 @@ local function shapes(victims, t)
             for i = 1, 3 do
                 local a = t * 0.4 + vi + i * 2.1
                 local base = vector3(c.x + math.cos(a) * 1.6, c.y + math.sin(a) * 1.6, c.z - 0.95)
-                Draw.Tentacle(base, base + vector3(0.0, 0.0, 1.7 + math.sin(t * 2 + i) * 0.3), t, {
-                    seg = 9, r0 = 0.16, r1 = 0.05, sway = 0.35, phase = i + vi, lift = 0.3, ent = ped })
+                SHAPE.phase = i + vi
+                Draw.Tentacle(base, base + vector3(0.0, 0.0, 1.7 + math.sin(t * 2 + i) * 0.3), t, SHAPE)
             end
         end
     end
@@ -65,12 +67,19 @@ RegisterPower({
             for i = 1, math.min(#list, 10) do r.store.refs[i] = list[i] end
         end,
         tick = function(r)
-            local victims = {}
-            for _, ref in ipairs(r.store.refs) do
-                local p = Runner.RefPed(ref)
-                if p ~= 0 and p ~= PlayerPedId() and DoesEntityExist(p) then victims[#victims + 1] = p end
+            -- who the shapes stand round is looked up twice a second, not every frame
+            local now = GetGameTimer()
+            if now >= (r.store.lookAt or 0) then
+                r.store.lookAt = now + 500
+                local victims, me = {}, PlayerPedId()
+                for _, ref in ipairs(r.store.refs) do
+                    local p = Runner.RefPed(ref)
+                    if p ~= 0 and p ~= me and DoesEntityExist(p) then victims[#victims + 1] = p end
+                end
+                r.store.victims = victims
             end
-            shapes(victims, r:elapsed())
+            if #r.store.victims == 0 then return 250 end
+            shapes(r.store.victims, r:elapsed())
         end,
     },
 })
