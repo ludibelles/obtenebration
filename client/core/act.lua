@@ -392,7 +392,7 @@ EXEC.terror = function(ped, p, from)
                 local a = sd.a + math.sin(t * 0.3 + i) * 0.4
                 local base = vector3(me.x + math.cos(a) * sd.d, me.y + math.sin(a) * sd.d, me.z - 0.95)
                 local tip = base + vector3(math.sin(t + sd.ph) * 0.4, math.cos(t * 0.8 + sd.ph) * 0.4, 1.8 + math.sin(t * 1.3 + sd.ph) * 0.4)
-                Draw.Tentacle(base, tip, t, { seg = 10, r0 = 0.2, r1 = 0.06, sway = 0.3, phase = sd.ph, lift = 0.4 })
+                Draw.Tentacle(base, tip, t, { seg = 10, r0 = 0.2, r1 = 0.06, sway = 0.3, phase = sd.ph, lift = 0.4, ent = PlayerPedId() })
             end
             Wait(0)
         end

@@ -1,17 +1,25 @@
 -- client/core/draw.lua
--- Procedural per-frame visuals. Call these every frame from a tick.
+-- The smoke, and a few other per-frame visuals. Call these every frame from a tick.
 --
---   Smoke   Every shadow in this resource is drawn as ONE continuous ribbon of smoke: a strip
---           of soft-edged quads laid along a curve and turned to face the camera, painted with
---           our own textures (textures/smoke.png, textures/wisp.png). A tentacle is one piece
---           from root to tip; a wisp is one long strand that curls as it rises. Nothing is
---           built from separate balls.
---           The technique (camera-facing textured strips, DrawTexturedPoly) is the one the
---           werewolf-spellcraft resource uses for its pillars and beams, so both look alike.
+--   Smoke   Tentacles, wisps and clouds, made in one of two ways (Config.Draw.mode):
+--
+--           'particles' (the default)  The game's own smoke. Each tentacle is a short row of
+--             looped smoke emitters placed along its curve; the smoke they give off overlaps
+--             into one strand. Nothing is drawn by this script: no polygons, no textures of
+--             our own. Emitters are only started and stopped, a few per frame at most, so the
+--             load on the game is small and bounded (Config.Draw.maxEmitters).
+--
+--           'ribbons'  Smoke drawn by this script: a strip of soft-edged quads along the same
+--             curve, turned to face the camera and painted with textures/*.png
+--             (DrawTexturedPoly). Sharper and more controlled, but every triangle is a request
+--             to the game every frame. Kept as an option; see README, "If the game crashes".
+--
 --   Marks   A pool of pitch on the ground (a game decal, tinted black).
---   Markers Flat rings / chevrons, used only as aiming aids for the caster.
+--   Markers Flat rings / chevrons as aiming aids for the caster, and the dome of the Shroud.
 --
--- Nothing here is ever attached to, or changes, a ped, player or vehicle.
+-- Nothing here changes a ped, player or vehicle. In 'particles' mode smoke that belongs to
+-- someone who moves (the arms on a caster's back) is attached to them, as every other looped
+-- effect of this resource is (client/core/fx.lua), so that it follows without being re-made.
 
 Draw = {}
 
@@ -38,12 +46,117 @@ local peakTris = 0    -- most in any one frame since the last Draw.Stats(true)
 local MAX_TRIS = CFG.maxTriangles or 900
 local TOP      = CFG.detail or 3          -- the most detail ever used
 local SIGHT    = CFG.sight or 160.0
-local ON       = CFG.ribbons ~= false     -- false = no smoke is drawn at all (crash test)
+local MODE     = CFG.mode == 'ribbons' and 'ribbons' or 'particles'
+local ON       = CFG.mode ~= 'off'        -- 'off' = no smoke at all
 local TEXTURED = CFG.textured ~= false    -- false = plain strips, no textures of our own
 local detail   = 1                        -- detail level of the frame being drawn
 -- what this frame asks for, in strip segments at full detail (the next frame's level is chosen from it)
 local dLimb, dCoil, dWisp, dPuff = 0, 0, 0, 0
 
+-------------------------------------------------------------------------------
+-- Particle smoke: rows of looped emitters (Config.Draw.mode = 'particles')
+-------------------------------------------------------------------------------
+-- Draw.Tentacle and Draw.Wisp are called every frame, but an emitter is a lasting thing. So:
+--   * the k-th tentacle (or wisp) drawn in a frame owns the k-th GROUP of emitters;
+--   * an emitter stays where it was made until the place it should be has moved RESPAWN metres
+--     away; then it is stopped (its smoke fades by itself) and a new one made at the new place;
+--   * at most PER_FRAME emitters are made in one frame, MAX_EM exist at once;
+--   * a group nobody claimed in a frame is stopped, and so is everything when nothing has been
+--     drawn for a quarter of a second (a power ended, the resource is stopping).
+local MAX_EM    = CFG.maxEmitters or 32
+local PER_FRAME = CFG.emittersPerFrame or 3
+local RESPAWN   = CFG.respawn or 0.5
+local SPACING   = CFG.spacing or 0.9
+local PUFF      = CFG.puffScale or 0.6
+local groups    = {}      -- [k] = { emitter, emitter, ... }; an emitter = { h, x, y, z, scale, ent }
+local seq, lastSeq = 0, 0 -- groups claimed this frame / the frame before
+local live      = 0       -- emitters that exist
+local made      = 0       -- emitters made this frame
+local want, lastWant = 0, 0   -- emitters asked for at full density, this frame / the frame before
+local lastDrawAt = 0
+local watching  = false
+
+local function drop(e)
+    if e.h then
+        Fx.QuickStop(e.h)
+        e.h = nil
+        live = live - 1
+    end
+end
+
+---Stop every emitter of group `g` beyond the first `n`.
+local function trim(g, n)
+    for i = n + 1, #g do drop(g[i]) end
+end
+
+local function clearEmitters()
+    for _, g in pairs(groups) do trim(g, 0) end
+    groups = {}
+    seq, lastSeq, live = 0, 0, 0
+end
+
+local function watch()
+    if watching then return end
+    watching = true
+    CreateThread(function()
+        local n = 0
+        while live > 0 do
+            Wait(100)
+            n = n + 1
+            if GetGameTimer() - lastDrawAt > 250 then
+                clearEmitters()
+            elseif n % 10 == 0 then
+                -- once a second: an emitter the game has dropped by itself (the ped it hung on
+                -- is gone) is forgotten here too, so that it is made again where it is wanted
+                for _, g in pairs(groups) do
+                    for _, e in ipairs(g) do
+                        if e.h and not DoesParticleFxLoopedExist(e.h) then drop(e) end
+                    end
+                end
+            end
+        end
+        watching = false
+    end)
+end
+
+---Claim the next group of this frame.
+local function group()
+    seq = seq + 1
+    local g = groups[seq]
+    if not g then
+        g = {}
+        groups[seq] = g
+    end
+    return g
+end
+
+---Emitter `i` of group `g` should be at x, y, z (world, or `ent`'s own space) with this scale.
+local function place(g, i, x, y, z, scale, ent)
+    local e = g[i]
+    if not e then
+        e = {}
+        g[i] = e
+    end
+    if e.h then
+        local dx, dy, dz = x - e.x, y - e.y, z - e.z
+        local stale = e.ent ~= ent or dx * dx + dy * dy + dz * dz > RESPAWN * RESPAWN
+            or scale > e.scale * 1.4 or scale < e.scale * 0.6
+        if not stale or made >= PER_FRAME then return end   -- (if stale: its turn comes in a later frame)
+        drop(e)
+    end
+    if made >= PER_FRAME or live >= MAX_EM then return end
+    made = made + 1                                         -- tries count too: bounded work per frame
+    local h = Fx.Quick('limb', x, y, z, scale, ent)
+    if h then
+        e.h, e.x, e.y, e.z, e.scale, e.ent = h, x, y, z, scale, ent
+        live = live + 1
+        watch()
+    end
+end
+
+-------------------------------------------------------------------------------
+-- Per-frame bookkeeping
+-------------------------------------------------------------------------------
 ---Triangles the frame before would have cost at `level`.
 local function cost(level)
     local strands = CFG.strands or 2
@@ -71,6 +184,13 @@ local function frame()
         end
     end
     dLimb, dCoil, dWisp, dPuff = 0, 0, 0, 0
+    -- particle smoke: groups that were not claimed in the frame before are no longer wanted
+    for k = seq + 1, lastSeq do
+        if groups[k] then trim(groups[k], 0) end
+    end
+    lastSeq, seq, made = seq, 0, 0
+    lastWant, want = want, 0
+    lastDrawAt = GetGameTimer()
 end
 
 ---Metres from the camera to `p`.
@@ -124,7 +244,7 @@ end
 
 CreateThread(function()
     Wait(CFG.textureDelay or 2000)
-    Draw.Prepare()
+    if MODE == 'ribbons' then Draw.Prepare() end   -- particle smoke needs no textures of ours
 end)
 
 -------------------------------------------------------------------------------
@@ -259,6 +379,39 @@ end
 -------------------------------------------------------------------------------
 -- Tentacle: one piece of smoke from `base` to `tip`
 -------------------------------------------------------------------------------
+---The particle version of a tentacle: emitters at even steps along the points in P
+---(1..nArm = the limb, nArm+1..n = the coil round a body). W holds the smoke's width there.
+---@param ent number|nil the entity the tentacle hangs on (its smoke is then attached to it)
+local function puffs(n, nArm, span, bodyLen, ent)
+    local g = group()
+    local k = Obt.Clamp(floor(span / SPACING + 0.5) + 1, 2, 8)
+    local c = n > nArm and Obt.Clamp(floor(bodyLen / 0.4 + 0.5), 2, 4) or 0
+    want = want + k + c
+    if lastWant > MAX_EM then
+        -- more smoke is asked for than may exist: thin every tentacle alike
+        local fit = MAX_EM / lastWant
+        k = max(1, floor(k * fit))
+        if c > 0 then c = max(1, floor(c * fit)) end
+    end
+    local idx = 0
+    for part = 1, 2 do
+        local count = part == 1 and k or c
+        local from, len = part == 1 and 1 or nArm, part == 1 and nArm - 1 or n - nArm
+        for j = 1, count do
+            local i = from + floor(len * (j - 0.5) / count + 0.5)   -- the middle of each equal part
+            local p = P[i]
+            local x, y, z = p.x, p.y, p.z
+            if ent then
+                local off = GetOffsetFromEntityGivenWorldCoords(ent, x, y, z)
+                x, y, z = off.x, off.y, off.z
+            end
+            idx = idx + 1
+            place(g, idx, x, y, z, W[i] * PUFF, ent)
+        end
+    end
+    trim(g, idx)
+end
+
 local function cross(a, b)
     return vector3(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x)
 end
@@ -274,7 +427,8 @@ local COIL_STEP = 8      -- strip segments per turn of a coil
 ---piece, so the smoke flows from the root, along the limb and round the body without a seam.
 ---@param o table|nil { seg=14, r0=0.22, r1=0.05 (radius at root / tip, metres), sway=0.35,
 ---                     phase=0, lift=1.0, color={r,g,b,a}, strands=Config.Draw.strands,
----                     wrap = { foot=vector3, top=vector3, radius=0.32, turns=2.0, girth=r1 } }
+---                     wrap = { foot=vector3, top=vector3, radius=0.32, turns=2.0, girth=r1 },
+---                     ent = the ped the tentacle hangs on, if it moves with someone }
 function Draw.Tentacle(base, tip, timeSec, o)
     o = o or {}
     -- never hand the renderer a broken position (NaN, or a bone read from a ped that is gone)
@@ -360,6 +514,11 @@ function Draw.Tentacle(base, tip, timeSec, o)
         n = nArm + wseg
     end
 
+    if MODE == 'particles' then
+        if o.ent and not DoesEntityExist(o.ent) then return end
+        return puffs(n, nArm, span, wrap and #axis or 0.0, o.ent)
+    end
+
     -- the coil lies flat on the body, its width along the body
     local flat
     if wrap then
@@ -410,10 +569,20 @@ function Draw.Wisp(base, timeSec, o)
     frame()
     if away(base) > SIGHT then return end
     local seg    = min(o.seg or 8, 40)
-    dWisp = dWisp + seg * (o.halo and 2 or 1)
     local height = o.height or 2.5
     local width  = o.width or 0.3
     local grow   = o.grow or 0.9
+    if MODE == 'particles' then
+        -- one emitter a little above the foot; its smoke rises by itself
+        local x, y, z = base.x, base.y, base.z + height * 0.3
+        if o.lean then x, y, z = x + o.lean.x * 0.3, y + o.lean.y * 0.3, z + o.lean.z * 0.3 end
+        local g = group()
+        want = want + 1
+        place(g, 1, x, y, z, width * (1.0 + grow * 0.5) * PUFF, nil)
+        trim(g, 1)
+        return
+    end
+    dWisp = dWisp + seg * (o.halo and 2 or 1)
     local spread = o.spread or 0.45
     local fade   = o.fade or 1.0
     local phase  = o.phase or 0.0
@@ -446,6 +615,7 @@ function Draw.Wisps(center, timeSec, o)
     o = o or {}
     if not ON or not Obt.SaneV3(center) then return end
     local count = min(o.count or 5, 40)
+    if MODE == 'particles' then count = max(1, floor(count / 3 + 0.5)) end   -- one emitter does for three strands
     local radius = o.radius or 0.8
     for i = 1, count do
         local a = (i / count) * pi * 2.0 + (o.phase or 0.0)
@@ -462,10 +632,11 @@ end
 -- Puff: a round cloud that always faces the camera
 -------------------------------------------------------------------------------
 ---One soft-edged disc of darkness, `width` x `height` metres, centred on `center`.
+---Ribbon mode only (in particle mode the Shroud uses Draw.Dome).
 ---At alpha 1.0 nothing shows through its middle. Two triangles, whatever its size.
 ---@param alpha number 0..1
 function Draw.Puff(center, width, height, alpha, col)
-    if not ON or not Obt.SaneV3(center) or alpha <= 0.004 then return end
+    if not ON or MODE ~= 'ribbons' or not Obt.SaneV3(center) or alpha <= 0.004 then return end
     frame()
     if away(center) > SIGHT + width then return end
     dPuff = dPuff + 1
@@ -495,6 +666,21 @@ function Draw.Puff(center, width, height, alpha, col)
     DrawTexturedPoly(cx + rx + ux, cy + ry + uy, cz + uz, cx - rx + ux, cy - ry + uy, cz + uz, cx + rx - ux, cy + ry - uy, cz - uz,
         r, g, b, al, t, 'puff', 1.0, 1.0, 1.0, 0.0, 1.0, 1.0, 1.0, 0.0, 1.0)
 end
+
+---A ball of darkness: the game's own sphere marker, `radius` metres, centred on `center`.
+---One request per frame whatever its size. At alpha 1.0 nothing shows through it from outside;
+---from inside it is not there at all.
+---@param alpha number 0..1
+function Draw.Dome(center, radius, alpha, col)
+    if not ON or not Obt.SaneV3(center) or alpha <= 0.004 then return end
+    col = col or CFG.smoke
+    radius = Obt.Num(radius, 0.5, 60.0, 7.0)
+    DrawMarker(28, center.x, center.y, center.z, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, radius, radius, radius,
+        col[1], col[2], col[3], min(255, floor(255 * alpha)), false, false, 2, false, nil, nil, false)
+end
+
+---'particles' or 'ribbons': how the smoke is made at the moment.
+function Draw.Mode() return MODE end
 
 ---Metres from the camera to `p` this frame (powers use it to place layers toward the viewer).
 function Draw.CamTo(p)
@@ -544,6 +730,7 @@ AddEventHandler('onResourceStop', function(res)
     if res ~= Obt.Resource then return end
     for _, p in ipairs(pools) do RemoveDecal(p.h) end
     pools = {}
+    clearEmitters()
 end)
 
 -------------------------------------------------------------------------------
@@ -589,22 +776,33 @@ function Draw.Text3D(p, text, scale)
     EndTextCommandDisplayText(x, y)
 end
 
----Debug: smoke triangles drawn in the last full frame, the cap, the detail level, the most
----triangles in any one frame so far, whether the textures are in use, and the pools of pitch.
+---Debug: how the smoke is being made and what it costs. In particle mode: emitters alive and
+---their cap. In ribbon mode: triangles in the last full frame, the cap, the detail level, the
+---most in any one frame so far, and whether the textures are in use. Plus the pools of pitch.
 ---@param reset boolean|nil true = start counting the peak afresh
 function Draw.Stats(reset)
     -- nothing drawn for a while: the counter is stale, report zero
     local idle = GetFrameCount() - cam.frame > 2
     local peak = max(peakTris, tris)
     if reset then peakTris = 0 end
-    return { tris = idle and 0 or max(tris, lastTris), max = MAX_TRIS, detail = detail, peak = peak, on = ON,
+    return { mode = MODE, on = ON, emitters = live, maxEmitters = MAX_EM,
+             tris = idle and 0 or max(tris, lastTris), max = MAX_TRIS, detail = detail, peak = peak,
              textured = (textures() and true) or false, pools = #pools }
 end
 
 ---Change the smoke settings while the game runs (the /obt_smoke command; nothing is saved).
----@param o table { ribbons = bool, textured = bool, maxTriangles = number, detail = 0..3 }
+---@param o table { on = bool, mode = 'particles'|'ribbons', maxEmitters = n,
+---                 textured = bool, maxTriangles = n, detail = 0..3 }
 function Draw.Tune(o)
-    if o.ribbons ~= nil then ON = o.ribbons == true end
+    if o.on ~= nil then ON = o.on == true end
+    if o.mode == 'particles' or o.mode == 'ribbons' then
+        MODE = o.mode
+        if MODE == 'ribbons' then Draw.Prepare() end   -- the textures are made the first time they are wanted
+    end
+    if o.maxEmitters then
+        MAX_EM = floor(Obt.Num(o.maxEmitters, 0, 64, MAX_EM))
+        if live > MAX_EM then clearEmitters() end   -- start again inside the new cap
+    end
     if o.textured ~= nil then TEXTURED = o.textured == true end
     if o.maxTriangles then MAX_TRIS = floor(Obt.Num(o.maxTriangles, 0, 6000, MAX_TRIS)) end
     if o.detail then TOP = floor(Obt.Num(o.detail, 0, 3, TOP)) end

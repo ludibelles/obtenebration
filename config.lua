@@ -150,16 +150,28 @@ Config.Security = {
 --   tint = true     → recoloured with Config.FX.tint (only works on some effects)
 --   streamed = true → the "arcane" particles the werewolf-spellcraft resource streams
 --                     (rnt_mg_arcane / rnt_aw_arcane: violet light and void). They are NOT part
---                     of this resource: they play only while a resource on your server streams
---                     them, which keeps the two looking alike. Without them the next candidate
---                     is used. Set Config.FX.streamed = false to never try them.
+--                     of this resource and are OFF by default (Config.FX.streamed = false):
+--                     they are third-party particle files, and the one client crash on record
+--                     came half a second after they were first played. Without them every slot
+--                     uses the game's own effects. Set Config.FX.streamed = true to use them
+--                     again while a resource on your server streams them.
 Config.FX = {
     tint      = { 0.06, 0.0, 0.10 },  -- r,g,b 0..1 for tintable smoke (near-black violet)
-    streamed  = true,
+    streamed  = false,                -- true = also use the arcane particles another resource streams (see above)
     maxLooped = 64,                   -- hard cap on simultaneous looped handles
     maxScale  = 4.0,
     loadTimeout = 1500,               -- ms to wait for an asset before trying the next candidate
     slots = {
+        -- the smoke tentacles, wisps and columns are built from (Config.Draw.mode = 'particles').
+        -- Base-game effects only. The first is the tyre smoke of a burnout: thick, short-lived
+        -- and tintable, the effect "coloured drift smoke" scripts use.
+        limb = { looped = true, list = {
+            { 'scr_recartheft', 'scr_wheel_burnout', tint = true, scale = 1.0 },
+            { 'scr_agencyheistb', 'scr_env_agency3b_smoke', scale = 0.15 },   -- black by nature, a rising plume
+            { 'scr_carsteal4', 'scr_carsteal4_wheel_burnout', tint = true, scale = 1.0 },
+            { 'core', 'ent_amb_generator_smoke', tint = true, scale = 0.5 },
+            { 'core', 'exp_grd_bzgas_smoke', tint = true, scale = 0.25 },
+        } },
         -- small wisps bound to bones (feet, head, a marked person)
         wisp = { looped = true, list = {
             { 'scr_sum2_hal', 'scr_sum2_hal_rider_weak_greyblack', scale = 0.6 },
@@ -230,33 +242,51 @@ Config.FX = {
     },
 }
 
--- Smoke, drawn by the resource itself (client/core/draw.lua). Tentacles, wisps and the
--- Shroud are continuous ribbons of smoke, painted with textures/smoke.png and wisp.png.
+-- The smoke (client/core/draw.lua): tentacles, wisps and clouds.
 -- Colours are r, g, b, a (0-255). The violets are the "shadow" and "uv" colours of the
 -- werewolf-spellcraft resource, so both resources read as one family.
 Config.Draw = {
-    smoke   = { 6, 2, 10, 235 },      -- the body of every tentacle, wisp and column: near-black
-    halo    = { 70, 40, 120, 110 },   -- soft violet edge round the smoke (what you see at night)
+    -- HOW THE SMOKE IS MADE
+    --   'particles'  (default) the game's own smoke: rows of looped smoke emitters along each
+    --                tentacle (the effects in Config.FX.slots.limb). This script draws nothing
+    --                itself: no polygons, no textures of its own. The safe choice.
+    --   'ribbons'    smoke drawn by this script, strip by strip, every frame (DrawTexturedPoly
+    --                with textures/*.png). Crisper, but it asks far more of the game, and the
+    --                one client crash on record came half a second after such smoke first
+    --                appeared. Only if your server has proved stable with it.
+    --   'off'        no smoke at all (particle bursts, pools, sounds and effects remain).
+    -- /obt_smoke switches between them in game, for one player, until they leave.
+    mode = 'particles',
+
+    -- both modes
+    thickness    = 3.6,               -- smoke width per metre of tentacle radius: raise for fatter tentacles
+    sight        = 160.0,             -- no smoke farther than this from the camera
+    pools        = true,              -- black pools on the ground under tentacles and where you step out
+    maxPools     = 12,
     pitch   = { 20, 16, 26 },         -- pools of pitch on the ground
     accent  = { 150, 80, 255, 150 },  -- thin rings only the caster sees
     target  = { 150, 80, 255, 190 },  -- targeting reticle
-    thickness    = 3.6,               -- smoke width per metre of tentacle radius (soft edges look thinner than they are)
+    smoke   = { 6, 2, 10, 235 },      -- near-black: the Shroud's ball of darkness, and the body of drawn smoke
+                                      -- (particle smoke takes its colour from Config.FX.tint)
+
+    -- 'particles' mode
+    maxEmitters      = 32,            -- smoke emitters alive at once, all powers together (0-64)
+    emittersPerFrame = 3,             -- emitters started per frame at most (a tentacle grows in over a few frames)
+    spacing          = 0.9,           -- metres between emitters along a tentacle (2 to 8 per tentacle)
+    respawn          = 0.5,           -- an emitter is re-made once the place it belongs has moved this far (m)
+    puffScale        = 0.6,           -- emitter size per metre of smoke width: raise for fatter, denser tentacles
+
+    -- 'ribbons' mode
+    halo         = { 70, 40, 120, 110 },   -- soft violet edge round the smoke (what you see at night)
     strands      = 2,                 -- thin strands winding round each tentacle (0 = none, cheaper)
     detailRange  = 35.0,              -- beyond this the strands and the dense spine are left out (cheaper)
-    pools        = true,              -- black pools on the ground under tentacles and where you step out
-    maxPools     = 12,
-    sight        = 160.0,             -- no smoke is drawn farther than this from the camera
-
-    -- How much the smoke may ask of the game. Every triangle is one request to the game, and the
-    -- game has only so much room for what ALL scripts on the server ask it to draw in a frame.
-    -- The renderer stays inside maxTriangles by itself: a busy scene first loses the dense spine
-    -- and the winding strands, then half its points – never whole tentacles, unless even that is
-    -- not enough. If a client crashes while smoke is on screen, lower these (see README, "If
-    -- the game crashes"); /obt_smoke changes them in game for a quick test.
+    -- How much it may ask of the game. Every triangle is one request per frame,
+    -- and the game has only so much room for what ALL scripts ask it to draw. The renderer stays
+    -- inside maxTriangles by itself: a busy scene first loses the dense spine and the winding
+    -- strands, then half its points – never whole tentacles, unless even that is not enough.
     maxTriangles = 900,               -- smoke triangles per frame, all powers together (a full six-arm cast wants ~950)
     detail       = 3,                 -- most detail ever used: 3 = everything, 2 = no spine and one strand,
                                       -- 1 = edge + body only, 0 = coarse (half the points)
-    ribbons      = true,              -- false = draw no smoke at all (particles, pools, sounds and effects remain)
     textured     = true,              -- false = plain hard-edged strips; none of our own textures are created
     textureDelay = 2000,              -- ms after the resource starts before the smoke textures are made
 }

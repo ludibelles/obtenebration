@@ -7,6 +7,9 @@
 --   The caster      sees the same cloud as a faint ghost and looks straight through it, from
 --                   outside and from inside. The caster is never blinded.
 --
+-- The cloud is a ball of black (the game's sphere marker) with smoke round its foot. With
+-- Config.Draw.mode = 'ribbons' it is built from drawn columns and discs of smoke instead.
+--
 -- Visible in 10s: cast it on the test dummy (/obt_tp). You see a faint dark cloud with the dummy
 -- still visible inside; a second player sees a black mass, and goes blind when they walk in.
 
@@ -17,6 +20,8 @@ local RINGS  = { { 0.0, 1 }, { 0.42, 6 }, { 0.82, 11 } }
 -- Discs of darkness stacked toward the viewer (share of the radius), so that people standing in
 -- the near half of the cloud are hidden as well as those in the middle.
 local LAYERS = { 0.0, 0.45, 0.8 }
+-- Particle mode: smoke emitters round the foot of the dome.
+local RIM = 6
 
 ---Draw the cloud for this viewer.
 ---@param opacity number 1.0 = nothing shows through, 0.1 = a faint ghost
@@ -24,6 +29,23 @@ local LAYERS = { 0.0, 0.45, 0.8 }
 local function drawCloud(center, radius, t, opacity, ghost)
     if opacity <= 0.004 then return end
     local gz = center.z - 0.5
+
+    if Draw.Mode() ~= 'ribbons' then
+        -- Particle smoke cannot be made solid, so the dark itself is the game's sphere marker:
+        -- one ball of black, exactly the size of the blind zone. Solid for everyone else, a
+        -- faint ghost for the caster. Smoke round its foot hides the hard edge.
+        Draw.Dome(center, radius, opacity)
+        if not ghost then
+            for i = 1, RIM do
+                local ang = (i / RIM) * pi * 2.0
+                Draw.Wisp(vector3(center.x + cos(ang) * radius * 0.92, center.y + sin(ang) * radius * 0.92, gz), t, {
+                    height = radius * 0.5, width = radius * 0.45, grow = 0.3,
+                })
+            end
+        end
+        return
+    end
+
     local mid = vector3(center.x, center.y, gz + radius * 0.5)
 
     -- the heart of the cloud

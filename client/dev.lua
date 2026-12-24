@@ -338,8 +338,14 @@ RegisterCommand('obt_debug', function()
             lines[#lines + 1] = ('Particles: %d looped / %d owners / %d fallbacks'):format(st.looped, st.owners, st.fallbacks)
             lines[#lines + 1] = 'Resolved: ' .. (#st.resolved > 0 and table.concat(st.resolved, ', ') or '—')
             local ds = Draw.Stats()
-            lines[#lines + 1] = ('Smoke: %d / %d triangles (peak %d) · detail %d · %s · pools %d'):format(ds.tris, ds.max,
-                ds.peak, ds.detail, not ds.on and 'OFF' or ds.textured and 'textured' or 'plain strips', ds.pools)
+            if not ds.on then
+                lines[#lines + 1] = ('Smoke: OFF · pools %d'):format(ds.pools)
+            elseif ds.mode == 'particles' then
+                lines[#lines + 1] = ('Smoke: game particles · %d / %d emitters · pools %d'):format(ds.emitters, ds.maxEmitters, ds.pools)
+            else
+                lines[#lines + 1] = ('Smoke: ribbons · %d / %d triangles (peak %d) · detail %d · %s · pools %d'):format(ds.tris, ds.max,
+                    ds.peak, ds.detail, ds.textured and 'textured' or 'plain strips', ds.pools)
+            end
             lines[#lines + 1] = ('Holds %d · Remote visuals %d · Dummies %d · Peds %d · Vehicles %d'):format(
                 Act.HoldCount(), Remote.Count(), #aliveDummies(), countPool('CPed'), countPool('CVehicle'))
             lines[#lines + 1] = ('Cam %s · TC idx %d · alpha %d · frozen %s · invincible %s'):format(

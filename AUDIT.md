@@ -255,4 +255,31 @@ Not changed: the grab sequence and the particles. They were hardened in 2.2.0 an
 
 Checks after the change: 139 client checks and 25 server checks against stand-in natives pass, among them: no texture is ever created by a draw call; six cocooning arms stay within 900 triangles in every frame with all six arms and the cocoon still drawn; the coarse strip has no gaps; `ribbons = false` draws nothing. As before, none of this was run in GTA V.
 
+## 9. Changes in 2.3.0: smoke that asks nothing unusual of the game
+
+Request: "Just craft an obten in which the smoke will not crash anyone."
+
+Section 8 could not prove which of several things crashed the client. Instead of narrowing it down by experiment on a live server, 2.3.0 removes every candidate from the default configuration.
+
+| Was (2.2.1) | Is (2.3.0, default) |
+|---|---|
+| Tentacles, wisps and the Shroud drawn by script: up to 900 `DrawTexturedPoly` requests per frame (2,740 in 2.2.0) | **No polygon is drawn by this script.** `Draw.Tentacle` / `Draw.Wisp` place looped base-game smoke emitters along the same curves (`Config.FX.slots.limb`, first choice `scr_recartheft` / `scr_wheel_burnout`, tinted). |
+| Three textures created at run time | **None created.** `Draw.Prepare` runs only if ribbon mode is chosen. |
+| Third-party streamed particle files (`rnt_mg_arcane`, `rnt_aw_arcane`) played when another resource streams them | **Not played**: `Config.FX.streamed = false`. |
+| The Shroud's solid cloud: three large textured discs plus 18 drawn columns | One sphere marker (`DrawMarker` type 28) the size of the blind zone: opaque for others, 14 % for the caster. Six smoke emitters round its foot for those who are not the caster. |
+
+How the particle smoke keeps its load small and bounded (`client/core/draw.lua`):
+
+* The k-th tentacle drawn in a frame owns the k-th group of emitters. An emitter is started once and left alone; it is re-made only when its place has moved `respawn` (0.5 m) or its size changed by 40 %. A still scene makes no particle call at all (checked in the harness).
+* At most `emittersPerFrame` (3) emitters are started in a frame and `maxEmitters` (32) exist at once; when more are asked for, every tentacle is thinned alike. They also count against `Config.FX.maxLooped` (64).
+* Smoke on someone who moves is attached to that ped (`StartParticleFxLoopedOnEntity`), like the resource's other looped effects, so running does not re-make it.
+* A group not asked for in a frame is stopped the next frame; everything is stopped when nothing has been asked for in 250 ms, when the cap is lowered below what exists, and on resource stop. Once a second, emitters the game dropped by itself are noticed and made again.
+* `Fx.Quick` never waits: the working candidate of the `limb` slot is found once, in a thread of its own.
+
+Kept as options, off by default: `Config.Draw.mode = 'ribbons'` (the 2.2.1 renderer, unchanged, with its 900-triangle budget) and `Config.FX.streamed = true`. `/obt_smoke particles | ribbons | off | emitters <n>` switches for one player.
+
+What this cannot promise: it was not run in GTA V, so the look of the particle smoke is unseen, and a crash caused by something else (another resource, the game, the grab) would not be touched by it. Every native now used by default for visuals is an everyday one: looped and one-shot particle effects from Rockstar's own assets, markers, decals, timecycles, post-fx, NUI.
+
+Checks: 45 client checks of the particle smoke, 139 of the rest (ribbon mode included), 25 server checks; Lua syntax, native names and argument counts, and all asset names verified as before.
+
 See README.md for the new architecture and TESTING.md for the in-game checklist.

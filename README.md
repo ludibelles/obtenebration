@@ -2,9 +2,9 @@
 
 The five core Obtenebration powers and Shadowstep from *Vampire: The Masquerade 20th Anniversary Edition*, plus four Obtenebration combination disciplines from *Lore of the Clans*. Every power has a visible, audible effect in GTA V. No framework, character data, dice, database or setup is needed.
 
-The darkness is drawn as smoke: every tentacle is one continuous strand of black smoke, and loose smoke rises in long wisps. The look matches the `werewolf-spellcraft` resource (same violet, same soft strips, same pools of pitch), so the two sit together on one server.
+The darkness is smoke: every tentacle is a strand of black smoke and loose smoke rises in wisps. **The smoke is made of the game's own smoke particles.** This script draws nothing itself, so it puts no unusual load on the game. (An older, hand-drawn smoke is still in the box as an option; see *If the game crashes*.)
 
-> **Honesty note:** this resource was written and statically checked outside the game: Lua 5.4 syntax, every native name, side and argument count, and every particle, sound, timecycle, post-fx, animation, camera-shake, model and weapon name were checked against the CitizenFX and GTA V data. The smoke was also drawn in a software mock-up of the same maths to judge its shape. It has **not** been run inside GTA V. Use `TESTING.md` and `/obt_all` for the first in-game pass.
+> **Honesty note:** this resource was written and statically checked outside the game: Lua 5.4 syntax, every native name, side and argument count, and every particle, sound, timecycle, post-fx, animation, camera-shake, model and weapon name were checked against the CitizenFX and GTA V data, and the client and server scripts were run against stand-in natives. It has **not** been run inside GTA V, so how the particle smoke looks is the one thing I could not see. Use `TESTING.md` and `/obt_all` for the first in-game pass.
 
 ---
 
@@ -25,7 +25,7 @@ The darkness is drawn as smoke: every tentacle is one continuous strand of black
 | # | Power | Source | Use | What you see within ~10 s |
 |---|---|---|---|---|
 | • | **Shadow Play** | V20 p.188 | self, toggle | Darkness curling in your hands, wisps at your feet and head; a faint ring around you. Nearby NPCs panic, flee and can't aim. You are near-silent and the AI ignores you. |
-| •• | **Shroud of Night** | V20 p.189 | aim at ground | A cloud of darkness that stays where you cast it. **Anyone inside sees nothing at all**: a black screen and a prompt telling them to walk out. **Anyone outside sees a solid black cloud** and can't make out who is in it. **You, the caster,** see the same cloud as a faint ghost and look straight through it, from outside and from inside. NPCs inside can't aim and mortals flee. |
+| •• | **Shroud of Night** | V20 p.189 | aim at ground | A cloud of darkness that stays where you cast it. **Anyone inside sees nothing at all**: a black screen and a prompt telling them to walk out. **Anyone outside sees a solid ball of black** with smoke round its foot and can't make out who is in it. **You, the caster,** see the same ball as a faint ghost and look straight through it, from outside and from inside. NPCs inside can't aim and mortals flee. |
 | ••• | **Arms of the Abyss** | V20 p.189 | self | Six tall, thick arms of black smoke rise from a pool of pitch 3.5 m ahead and seize anyone within 10 m: victims writhe, are pinned and take damage. An arm either holds on at the chest, coils round the torso, or winds round the victim from knees to neck. Grabbed players mash **Space** to escape. **X** releases everyone. |
 | •••• | **Black Metamorphosis** | V20 p.189-190 | self, toggle | Your body turns charred and dark with an aura, and six long arms of smoke fan out from your back. You take 40 % damage and deal 2.5x melee damage. **H** lashes everything in front of you; nearby mortals flee. |
 | ••••• | **Tenebrous Form** | V20 p.190 | self, toggle | You become a near-transparent smoke cloud: invulnerable to everything, faster, unarmed and ignored, and you pass through people and cars. |
@@ -79,7 +79,7 @@ Pressing a power that is already active turns it off.
 |---|---|---|
 | `/obt` | everyone | Toggles the wheel. |
 | `/obt_stop` | everyone | Emergency stop: ends all powers and resets every screen effect, camera, modifier and hold. |
-| `/obt_smoke [off \| on \| plain \| textured \| <number> \| detail <0-3>]` | everyone | Shows or changes how the smoke is drawn for you, until you leave: off or on, plain strips or textured, the triangle budget per frame, the highest detail level. Made for crash testing; see *If the game crashes*. |
+| `/obt_smoke [off \| on \| particles \| ribbons \| emitters <n>]` | everyone | Shows or changes how the smoke is made for you, until you leave: off or on, the game's particles (default) or the hand-drawn ribbons, and how many smoke emitters may exist. In ribbon mode also `<number>` (triangles per frame), `detail <0-3>`, `plain`, `textured`. |
 | `/obt_all` | dev | Self-test: fires every power in turn with automatic targets. It checks each power's effect, then checks its cleanup (alpha, camera, freeze, invincibility, visibility, fade, particles, entities), and prints PASS/FAIL to chat, F8 and an on-screen panel. It spawns a test dummy if there isn't one. |
 | `/obt_tp [clear]` | dev | Spawns a stand-still test dummy 5 m ahead (1000 HP, HP label overhead, max 3). `clear` removes them. |
 | `/obt_fx [slot \| asset effect [once]]` | dev | Plays every particle candidate 3 m ahead and reports OK/FAIL for each (the optional streamed ones report SKIP when no resource streams them). Pass a slot name (`wisp`, `cloud`, ...) to test one slot, or an asset and effect pair to test any particle. |
@@ -104,10 +104,10 @@ Everything is in `config.lua` and commented. The main switches:
 * `Config.UI`: `reducedEffects` (softer shakes, vignettes and post-fx; no NUI animation), `volume`, HUD toggles, accent colour.
 * `Config.Sync.radius`: how far away other players see your effects (default 200 m).
 * `Config.Security`: server sanity limits (range tolerance, maximum damage per action, hold duration, rate limits).
-* `Config.FX`: particle candidate chains per slot, and `streamed` (whether to use the arcane particles of `werewolf-spellcraft` when that resource is running). `Config.Sounds`: game sound names.
+* `Config.FX`: particle candidate chains per slot. `slots.limb` is the smoke tentacles are made of (base-game effects; the first one that works is used, `/obt_fx limb` plays them all). `streamed` (default **false**) also allows the arcane particles of `werewolf-spellcraft` when that resource is running. `tint` is the colour of tintable smoke. `Config.Sounds`: game sound names.
 * `Config.Dots`: how many dots of `Obtenebration` and `Fortitude` everyone has unless your server says otherwise (default 5 and 5, at most `max`). See *Dots* below.
 * `Config.Peds`: which peds the powers may seize, throw, drag or frighten. `animals` (default **false**), `inVehicles` (default **false**), `scripted` (default true; peds other resources created).
-* `Config.Draw`: the smoke. `smoke` and `halo` are its colours (body and violet edge), `thickness` and `strands` shape every tentacle, `pools` turns the pools of pitch on or off. `maxTriangles` (default **900**) is how many triangles of smoke all powers together may draw in one frame; the renderer keeps inside it by dropping fine detail first (`detail` sets the highest level it ever uses, 3 to 0). `ribbons = false` draws no smoke at all, `textured = false` draws plain strips without our own textures, `textureDelay` is how long after the resource starts the textures are made. `sight` and `detailRange` limit distance (beyond `detailRange` metres a tentacle is drawn without its fine strands).
+* `Config.Draw`: the smoke. `mode` is `'particles'` (default), `'ribbons'` or `'off'`. For particles: `maxEmitters` (32 smoke emitters at once, all powers together), `emittersPerFrame` (3), `spacing` (0.9 m between emitters along a tentacle), `respawn` (0.5 m: how far a tentacle must move before its smoke is re-made there) and `puffScale` (0.6: fatter, denser smoke when raised). `thickness` fattens tentacles in both modes; `pools` turns the pools of pitch on or off. The ribbon settings (`maxTriangles`, `detail`, `textured`, `strands`, `halo`) only matter in ribbon mode.
 * `Config.Powers.ArmsOfAbyss`: `tentacles` (how many), `length`, `thickness`, `spread`, `reach`; `wrapChance` and `cocoonChance` set how often an arm coils round its victim or winds round all of them; `coilTurns` and `cocoonTurns` set how tightly.
 * `Config.Powers.BlackMetamorphosis`: `tentacles`, `tentacleLength`, `tentacleThickness`.
 * `Config.Powers.ShroudOfNight`: `radius`, `darkness` (1.0 = complete), `outsideOpacity` (1.0 = nobody sees in), `casterOpacity` (0.14 = a faint ghost; 0 = the caster sees only the ring), `casterSees`, `prompt`.
@@ -163,7 +163,7 @@ RegisterPower({
 
 Optionally add `Config.Powers.MyPower = { duration = 30, cooldown = 10, blood = 1, range = 30 }`. Everything registered through `ctx` is cleaned up automatically on toggle-off, expiry, death, respawn, `/obt_stop`, resource stop and disconnect. That covers `fxBone`/`fxAt`, `entity`, `cam`, `mods`, `tc`, `vignette`, `postfxLoop`, `loopSound`, `hint` and `on(fn)`.
 
-Smoke is drawn per frame from `onTick`: `Draw.Tentacle(base, tip, t, opts)` for one strand of smoke between two points, `Draw.Wisp(base, t, opts)` for a rising wisp, `Draw.Wisps(center, t, opts)` for a ring of them, and `Draw.Pool(pos, size, seconds)` for a pool of pitch on the ground.
+Smoke is asked for per frame from `onTick`: `Draw.Tentacle(base, tip, t, opts)` for one strand of smoke between two points (`opts.ent` = the ped it hangs on, if it moves with someone), `Draw.Wisp(base, t, opts)` for a rising wisp, `Draw.Wisps(center, t, opts)` for a ring of them, `Draw.Dome(center, radius, alpha)` for a ball of darkness, and `Draw.Pool(pos, size, seconds)` for a pool of pitch on the ground. In particle mode `client/core/draw.lua` turns those calls into a small, lasting set of looped smoke emitters: it starts and stops emitters only when a tentacle appears, moves or goes, so a still scene costs no particle calls at all.
 
 To show the effect to other players, call `ctx:relay('start', data)` and add `remote = { start, tick, stop }`. One-shot bursts (`ctx:burst`) are relayed automatically. Use `ctx:act(ped, 'damage'|'blast'|'grab'|'release'|'pull'|'flee'|'blind'|'terror', params)` for anything that changes another ped: it runs on whichever machine owns that ped.
 
@@ -178,7 +178,7 @@ client/core/                       ui · sfx · screen · fx · draw · mods · 
 client/powers/*.lua                one file per power (6 + 4 combination disciplines)
 client/main.lua, client/dev.lua    wheel, hotbar, HUD state, exports · dev commands
 ui/                                NUI (HTML/CSS/JS), local fonts (SIL OFL), synthesized sounds
-textures/                          smoke.png, wisp.png, puff.png – the smoke textures (made by tools/make_textures.py)
+textures/                          smoke.png, wisp.png, puff.png – only used by the optional ribbon smoke (made by tools/make_textures.py)
 ```
 
 * **Server owns:** active powers, cooldowns, blood, expiry (`obt:forceStop`), `playerDropped` cleanup, and relaying visuals. It validates all client data:
@@ -222,9 +222,9 @@ Per power, beyond the shared path:
 * **"Must stand in shadow" / "line of sight" rules:** line of sight is honoured through raycast targeting. GTA has no per-pixel light query, so "standing in shadow" is not checked.
 * **Shadow Mark** marks any targetable person, because there is no Dominate in this resource. It is kept although it needs Obtenebration 6, because it only builds on Shadowstep.
 * **Tenebrous Form** lets you pass through people and vehicles near you (`SetEntityNoCollisionEntity`), but never turns off world collision, so you can't fall through the map. Climbing walls is not included.
-* **Smoke, not balls.** Tentacles used to be chains of sphere markers. Each is now one continuous strip of smoke along the same moving curve (so they behave exactly as before): a wide violet edge, a frayed black body and a dense spine, with thin strands winding round it. Loose smoke is long rising wisps. No sphere markers are left anywhere.
-* **Uniform with `werewolf-spellcraft`.** Taken from it: the camera-facing soft textured strips, the violet (`70, 40, 120` and `150, 80, 255`), pools of pitch on the ground, and the rule that nothing is ever drawn *on* a ped. Its arcane particles (hand glow, aura, mist, collapse, dash, hit, blast) are the first choice for the matching effects here. Its runes, circles and glyphs are **not** used.
-* **The arcane particles are not bundled.** They are a third-party pack that `werewolf-spellcraft` streams. This resource plays them when that resource is running and falls back to the game's own smoke when it isn't, in whichever order the two start. Copying the files here would stream the same particle names twice. `Config.FX.streamed = false` turns this off.
+* **Smoke, not balls.** Tentacles used to be chains of sphere markers. Each is now a strand of smoke along the same moving curve (so they behave exactly as before), and loose smoke rises in wisps. Since 2.3.0 that smoke is the game's own particles. The only sphere marker left is the Shroud of Night's ball of darkness, which is meant to be a ball.
+* **Uniform with `werewolf-spellcraft`.** Taken from it: the violet (`70, 40, 120` and `150, 80, 255`), pools of pitch on the ground, and the rule that nothing is ever drawn *on* a ped. Its soft textured strips are what the optional ribbon smoke uses. Its arcane particles (hand glow, aura, mist, collapse, dash, hit, blast) can be the first choice for the matching effects here, but only with `Config.FX.streamed = true`. Its runes, circles and glyphs are **not** used.
+* **The arcane particles are not bundled, and off by default.** They are a third-party pack that `werewolf-spellcraft` streams. The one crash on record came half a second after they were first played, so `Config.FX.streamed` is now `false` and every effect uses the game's own particles. Set it to `true` to use them again while that resource is running.
 * **Shroud of Night stays put and looks different to each person.** It doesn't move. For everyone but the caster: inside, the whole screen is black, with the HUD kept on top so the prompt and the wheel still show; outside, the cloud is solid (`outsideOpacity`). It is made solid by stacking soft black discs between the viewer and the middle of the cloud, behind a wall of smoke columns, so people in the near half are hidden as well. The caster gets the same cloud at `casterOpacity` and is never blinded. "Shroud of night prompt" in the request was read as: people inside should be told what is happening, so they get a prompt bar for as long as they are inside (`prompt = false` removes it).
 * **Armor of the Abyss scales with dots.** Reduction = `reductionPerDot` x (Obtenebration dots + Fortitude dots), capped at `maxReduction`. This resource has no character sheets, so the dots come from `Config.Dots` unless your server sets them (see *Dots*). 5 + 5 was chosen as the default so the power is worth casting out of the box. The armour bar is filled to the player's maximum on cast and never lowered; the armour is not taken back when the power ends. The reduction applies to weapon and melee damage.
 * **More, longer, thicker tentacles.** Arms of the Abyss went from 4 arms of 3.2 m to 6 arms of 4.6 m, 40 % thicker, standing on a wider ring. Black Metamorphosis went from 4 short arms to 6 that reach about 1.7 m. `thickness` is per power; `Config.Draw.thickness` still scales all smoke.
@@ -232,36 +232,33 @@ Per power, beyond the shared path:
 * **Which peds are touched.** By default animals and peds sitting in vehicles are left alone (`Config.Peds`). Pinning an animal or freezing a ped half out of a car door were the likeliest sources of the "ped issues", and animals have no skeleton for the writhing animation or the coil.
 * **A pinned ped is never thrown.** A blast or lash that hits a pinned ped lets it go first. A ragdoll or a push is only applied to a ped that is on foot, alive and loose.
 * **Target highlight never touches the ped.** Locking onto someone shows a bobbing chevron above them, two counter-rotating rings and a faint column at their feet (all `DrawMarker`), plus a "locked" crosshair in the NUI. Entity draw-outline natives are deliberately not used on peds or players: they proved unstable and crashed servers.
-* **A cautious smoke budget.** After the crash dump of 24 December the default went from 4,000 to 900 triangles a frame, and the renderer lowers its detail by itself to stay inside it. The busiest scenes lose their finest strands; that is the working effect chosen over the fuller look. Raise `Config.Draw.maxTriangles` if your server proves stable with more.
+* **Smoke from the game's particles, not drawn by script.** You asked for smoke that cannot crash anyone. I cannot prove what crashed the client, so 2.3.0 removes everything unusual that was on screen at that moment: by default no polygon is drawn by this script, no texture is created, and no third-party particle file is played. Tentacles, wisps and the Shroud are built from base-game smoke effects and one sphere marker, which is what the game and most scripts use every day. The hand-drawn ribbons were crisper; they stay available as `Config.Draw.mode = 'ribbons'` for servers that prove stable with them.
 * **Hotbar keys 1-9** override weapon-slot keys by default. NUI sounds are synthesized with WebAudio, and game sounds use verified native sound names. Fonts are bundled locally (Cinzel, Inter; SIL OFL, licences in `ui/fonts/`).
 
 ---
 
 ## If the game crashes
 
-### What the crash dump of 24 December showed
+### What 2.3.0 does about it
 
-* The game crashed **half a second after an Arms of the Abyss cast that seized someone straight away**. The log shows this resource's first three particle effects of that cast, then the crash 516 ms later.
-* The crash was **not inside a script call**. The game's main loop called one of its own objects and found that object's memory overwritten. What had been written there reads as two decimal numbers in the range of map coordinates. That pattern is memory corruption: something wrote positions beyond the space it owned.
-* The dump does not include the memory around that object or the game's own code, so it **cannot name what did the writing**. The crash address (`GTA5_b3889.exe+4E44F4`) matches no public report I could find.
-* The log does not say which version was running or whether the crashed player was the caster or a bystander. 2.2.0 had been merged a few hours before, so it was most likely 2.2.0.
+One crash dump was analysed (24 December). It showed the game's main loop using one of its own objects whose memory had been overwritten with what look like map coordinates, half a second after an Arms of the Abyss cast that seized someone. The dump could not name what did the writing. Three unusual things from this resource were on screen or just starting at that moment, and **all three are now off by default**:
 
-The leading suspect is the amount of smoke. Every triangle of smoke is one request to the game, and the game keeps what all scripts ask it to draw in a store of fixed size. Version 2.1.0 asked for about 700 triangles a frame, 2.2.0 for 940 to 2,740 with six arms, and other resources that draw (for example `werewolf-spellcraft`'s pillars and beams) use the same store. It is by far the largest stream of positions this resource sends to the game, and it starts at the moment of the cast. This is a suspicion, not a proof. No limit is published for GTA V; FiveM's own code for Red Dead Redemption 2, a sister engine, accepts at most 1,024 such requests a frame.
+| Suspect | In 2.2 | In 2.3.0 |
+|---|---|---|
+| Smoke drawn by script: 900 to 2,700 `DrawTexturedPoly` requests every frame | always | **none**. Smoke is made of the game's own looped smoke particles: at most 32 emitters, started 3 per frame at most, and no calls at all while nothing moves. |
+| Textures created at run time (`CreateRuntimeTxd`) | at the first cast | **none are created** |
+| Third-party particle files streamed by another resource (`rnt_*_arcane`) | played when available | **not played** (`Config.FX.streamed = false`) |
 
-### What 2.2.1 changes
+What is left is what nearly every FiveM script uses: base-game particle effects, markers, decals, animations and an NUI page. I have not run this in GTA V, so I can't promise that nothing else on a server can crash a client; I can say that nothing this resource does by default is out of the ordinary any more.
 
-* **A budget of 900 triangles a frame** for all smoke together (`Config.Draw.maxTriangles`, was 4,000). The renderer chooses a detail level every frame so that a busy scene loses its dense spine and winding strands first, then half its points. Whole tentacles are cut only if even that does not fit. Six idle arms now draw about 600 triangles, six arms all cocooning victims about 770.
-* **The smoke textures are made two seconds after the resource starts**, not at the first cast, and are not used until half a second after that. A texture that fails to load now means plain strips instead of drawing with an incomplete set.
-* **`/obt_smoke`** changes the smoke for one player while the game runs (see the test below).
-* **Breadcrumbs.** With `Config.DevMode = true`, every power start, power stop and remote power is printed as a `TRACE` line even when `/obt_trace` is off, so the next crash log names the power without preparation.
+### If a client still crashes
 
-### The test, if it still crashes
+1. `/obt_smoke off` (any player, lasts until they leave) removes every bit of smoke. If the crash still happens with the smoke off, it is not the smoke.
+2. Send me the crash zip. With `Config.DevMode = true` its log now names every power that started and stopped, so no preparation is needed.
 
-1. Cast Arms of the Abyss next to a `/obt_tp` dummy a few times. If the crash is gone, the budget was the fix.
-2. If it crashes: rejoin, type **`/obt_smoke off`**, cast again. Tentacles are invisible now; particles, pools, sounds and the grab still happen.
-   * No crash with the smoke off: the drawing is the cause. Use `/obt_smoke 400` or `/obt_smoke detail 1` to find a level that holds, then put it in `config.lua` (`maxTriangles`, `detail`). `/obt_smoke plain` separates the textures from the triangles.
-   * Still a crash with the smoke off: it is not the drawing. Try `Config.FX.streamed = false` (no arcane particles from the other resource), and cast once with nobody in reach (no grab).
-3. Send me the new crash zip. With 2.2.1 its log says which power ran; the more of the steps above you have tried, the fewer suspects remain.
+### The older smoke, if you want it back
+
+`Config.Draw.mode = 'ribbons'` (or `/obt_smoke ribbons` for one player) brings back the hand-drawn smoke of 2.1 and 2.2, limited to `maxTriangles` (900) per frame. `Config.FX.streamed = true` brings back the arcane particles. Turn them on one at a time, so that if a crash returns you know which one it was.
 
 ### The two logs
 
@@ -274,17 +271,17 @@ The leading suspect is the amount of smoke. Every triangle of smoke is one reque
 
 These were checked statically but can only be confirmed in GTA:
 
-* **The smoke itself:** tentacles, wisps and the Shroud are drawn with `DrawTexturedPoly` and three textures made from `textures/*.png` two seconds after the resource starts. Until they exist, and if they fail to load, plain dark strips are drawn instead (thinner and flatter, but still continuous). How dense the smoke reads against a bright sky or at night needs a look in game: tune `Config.Draw.smoke`, `halo` and `thickness`.
+* **The smoke itself:** it is made of the game's particles, and I could not see them. The first choice is the tyre smoke of a burnout tinted black (`scr_recartheft` / `scr_wheel_burnout`), then a naturally black smoke plume, then other base-game smokes. How distinct the arms look, and whether they read as strands or as a cloud, needs a look in game. `/obt_fx limb` plays every candidate in front of you; put the one you like first in `Config.FX.slots.limb`, and tune `Config.Draw.puffScale`, `spacing` and `thickness`.
 * **Pools of pitch** use the game's splash decals tinted black (`AddDecal`). Some surfaces don't take decals; nothing breaks if one doesn't show.
 * **Complete darkness** is a black NUI layer. It covers the game and the minimap but not this resource's own HUD. Whether a blinded player can still be guided by game audio is up to GTA.
-* **Streamed arcane particles:** their names and scales were read from the `werewolf-spellcraft` source, not seen in game. They keep their own violet colour (they can't be tinted).
-* **DLC particles:** the game's own first candidates (`scr_sum2_hal`, `scr_srr_hal`, `scr_xt_trip`) need a recent game build. Each slot falls back to base-game smoke, then to drawn wisps. `/obt_fx` shows which ones load on your server.
+* **Streamed arcane particles** (off by default): their names and scales were read from the `werewolf-spellcraft` source, not seen in game. They keep their own violet colour (they can't be tinted).
+* **DLC particles:** the first candidates of some slots (`scr_sum2_hal`, `scr_srr_hal`, `scr_xt_trip`) are Rockstar's own but need a recent game build. Each slot falls back to base-game smoke. `/obt_fx` shows which ones load on your server.
 * **Timecycle fallback:** "invalid timecycle" detection uses `GetTimecycleModifierIndex() == -1`. If a modifier silently does nothing, the NUI vignette still darkens the screen.
 * **Alpha sync:** `SetEntityAlpha` on player peds is applied on every client through the `obtShade` state bag. The exact blend of alpha with the charred shader may look different from what is described here.
 * **NPC ownership migration:** an NPC that changes network owner during a grab is released through the server or by the 4-second sweep, so it can stay pinned a few seconds longer than the grab lasted.
-* **The solid Shroud:** it is built from see-through layers, so "solid" depends on how the game blends them. If people inside can still be made out from some angle, raise `radius` slightly or tell me the angle. From directly above (a helicopter) the discs are thinnest.
-* **Coils:** they are placed from the victim's pelvis, neck and calf bones with a fixed radius, so on a very large or crouching ped a coil can clip the body or stand off it. An arm that points almost straight at your camera is drawn end-on and can look ragged.
-* **Triangle count and the game's limit:** the budget is `Config.Draw.maxTriangles` (900). At full detail six idle arms would draw about 940 triangles and six cocooning arms about 2,740; inside the budget they draw about 600 and 770. How many the game really tolerates is not published, and other drawing resources share the same room, so 900 is a cautious guess: lower it if crashes continue, raise it if you want the full look and it proves stable. `/obt_debug` and `/obt_smoke` show the live count, the peak and the detail level.
+* **The solid Shroud:** the ball of darkness is the game's sphere marker at full opacity. I expect it to hide everything inside from every side, but have not seen it; its edge is hard, softened only by the smoke round its foot. If you would rather have a softer cloud that is not fully solid, lower `Config.Powers.ShroudOfNight.outsideOpacity`.
+* **Smoke on a victim:** a victim that an arm coils round or cocoons gets two to four smoke emitters on the body, placed from the pelvis, neck and calf bones. How much of the body that hides depends on the smoke effect in use.
+* **Tentacles that move:** an emitter stays where it was started until its place has moved half a metre (`respawn`), then it is started again there. Slow swaying is therefore not followed exactly; the smoke itself drifts and hides the steps. Smoke on a moving caster (Black Metamorphosis, Armor of the Abyss) is attached to the ped and follows without being re-made.
 * **Shroud of Absence:** relies on `SetEntityLocallyInvisible` every frame for entities inside. Vehicles with occupants hide their occupants too, but attached props of other resources may still render.
 * **Feel of the modifier natives** (`SetPlayerMeleeWeaponDamageModifier`, `SetPlayerWeaponDefenseModifier`, `SetPedMoveRateOverride`, `SetRunSprintMultiplierForPlayer`): names and argument counts are verified, but how much faster, stronger or tougher you feel needs tuning in game. `GetPlayerMaxArmour` is used for the armour fill; if it reports 0, 100 is used.
 
