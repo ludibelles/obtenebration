@@ -180,6 +180,40 @@ end
 -------------------------------------------------------------------------------
 -- Always-available emergency stop
 -------------------------------------------------------------------------------
+-- /obt_smoke: look at, or change, how the smoke is made – for this player, until they leave.
+--   /obt_smoke                 show the numbers
+--   /obt_smoke off | on        no smoke at all / smoke again
+--   /obt_smoke particles       the game's own smoke (the default)
+--   /obt_smoke ribbons         smoke drawn by this script (see Config.Draw.mode before using it)
+--   /obt_smoke emitters 20     particle mode: at most 20 emitters at once
+--   /obt_smoke 400             ribbon mode: at most 400 triangles per frame
+--   /obt_smoke detail 1        ribbon mode: never more than detail level 1 (0..3)
+--   /obt_smoke plain|textured  ribbon mode: plain strips / our textures
+RegisterCommand('obt_smoke', function(_, args)
+    local a, b = tostring(args[1] or ''):lower(), args[2]
+    local set = {}
+    if a == 'off' then set.on = false
+    elseif a == 'on' then set.on = true
+    elseif a == 'particles' or a == 'ribbons' then set.mode, set.on = a, true
+    elseif a == 'plain' then set.textured = false
+    elseif a == 'textured' then set.textured = true
+    elseif a == 'emitters' and tonumber(b) then set.maxEmitters = tonumber(b)
+    elseif a == 'detail' and tonumber(b) then set.detail = tonumber(b)
+    elseif tonumber(a) then set.maxTriangles = tonumber(a) end
+    local st = Draw.Tune(set)
+    local msg
+    if not st.on then
+        msg = 'Smoke OFF'
+    elseif st.mode == 'particles' then
+        msg = ('Smoke: game particles · %d of %d emitters'):format(st.emitters, st.maxEmitters)
+    else
+        msg = ('Smoke: drawn ribbons · up to %d triangles a frame (peak so far %d) · detail %d · %s'):format(
+            st.max, st.peak, st.detail, st.textured and 'textured' or 'plain strips')
+    end
+    UI.Toast(msg, 'info')
+    Obt.Log('info', msg)
+end, false)
+
 RegisterCommand('obt_stop', function()
     Runner.StopAll('command')
     Act.ReleaseAll()

@@ -71,7 +71,7 @@ RegisterPower({
             local base = pos + ctx.store.roots[i] * (1.0 - k * 0.6)
             local tip = GetPedBoneCoords(ped, b, 0.0, 0.0, 0.0)
             Draw.Tentacle(base, base + (tip - base) * math.min(1.0, k * 1.6), ctx:elapsed(), {
-                seg = 10, r0 = 0.09, r1 = 0.03, sway = 0.15, phase = i, lift = 0.5 })
+                seg = 10, r0 = 0.09, r1 = 0.03, sway = 0.15, phase = i, lift = 0.5, ent = ped })
         end
     end,
 

@@ -27,6 +27,15 @@ function Obt.Trace(fmt, ...)
     print(PREFIX .. 'TRACE ' .. (ok and msg or tostring(fmt)))
 end
 
+---A breadcrumb: the few lines worth having in every crash log (a power starts, a power stops,
+---another player's power appears). Printed while tracing AND in DevMode, so the log names what
+---was running even when nobody switched tracing on before the crash.
+function Obt.Crumb(fmt, ...)
+    if not (Obt.tracing or Config.DevMode) then return end
+    local ok, msg = pcall(string.format, fmt, ...)
+    print(PREFIX .. 'TRACE ' .. (ok and msg or tostring(fmt)))
+end
+
 function Obt.Clamp(v, lo, hi)
     if v < lo then return lo elseif v > hi then return hi end
     return v

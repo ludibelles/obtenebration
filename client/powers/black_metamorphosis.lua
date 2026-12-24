@@ -20,7 +20,7 @@ local function backTentacles(ped, n, t, lashK, lashRange, len, girth)
         local tip = idle + (strike - idle) * lashK
         Draw.Tentacle(base, tip, t, {
             seg = 14, r0 = 0.11 * girth, r1 = 0.035 * girth, sway = 0.28 * (1.0 - lashK) + 0.05,
-            phase = i * 2.1, lift = 0.5,
+            phase = i * 2.1, lift = 0.5, ent = ped,
         })
     end
 end

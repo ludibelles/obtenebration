@@ -14,7 +14,7 @@ local function shapes(victims, t)
                 local a = t * 0.4 + vi + i * 2.1
                 local base = vector3(c.x + math.cos(a) * 1.6, c.y + math.sin(a) * 1.6, c.z - 0.95)
                 Draw.Tentacle(base, base + vector3(0.0, 0.0, 1.7 + math.sin(t * 2 + i) * 0.3), t, {
-                    seg = 9, r0 = 0.16, r1 = 0.05, sway = 0.35, phase = i + vi, lift = 0.3 })
+                    seg = 9, r0 = 0.16, r1 = 0.05, sway = 0.35, phase = i + vi, lift = 0.3, ent = ped })
             end
         end
     end

@@ -221,4 +221,65 @@ No crash could be reproduced outside the game, and the report did not say which 
 
 Added for whatever is left: `/obt_trace` (client step log) and `obt_drops.log` (server: drop reason, active powers and recent requests for any player who drops during or just after a power). README, *If the game crashes*, says how to use them.
 
+## 8. Changes in 2.2.1: the crash dump of 24 December
+
+The owner sent a FiveM crash dump (`CfxCrashDump_2026_12_24_04_47_46.zip`). What was read from it, and how:
+
+| Source | Finding |
+|---|---|
+| `crashometry.json` | Crash signature `GTA5_b3889.exe+4E44F4`; OneSync on. |
+| `CitizenFX_log` | This resource resolved the particle slots `appear`, `mist` and `hit` for the first time in the session in one tick (an Arms of the Abyss cast with an immediate grab, as caster or as a nearby viewer). The crash was captured 516 ms later. No script error from this resource. Tracing was off, so nothing more was logged; the version is not in the log (2.2.0 had been merged a few hours earlier, so most likely 2.2.0). |
+| Minidump, exception record | Access violation (read of address `0xFFFFFFFFFFFFFFFF`) on the game's main thread. |
+| Minidump, code at the crash address | `mov rcx,[global]; mov rax,[rcx]; call [rax+0x1A8]`: a call through the function table of a long-lived game object. The table pointer held `0xC4AE9C33413EFA0F`, which is no address; read as two 32-bit floats it is (11.94, -1396.88), the size of map coordinates. |
+| Minidump, call stack | Only game code and FiveM's main-loop hook. No scripting runtime on the stack: the crash was not inside a native called from Lua. |
+| Minidump, memory | The object, its neighbours and the game's data segment are not in the dump. A search of the captured memory found the value nowhere else. |
+| Public reports | None for this address or its legacy hash. |
+
+Conclusion: memory that belonged to a game object was overwritten with what look like positions, some time before the main loop next used the object. The dump does not show who wrote there. Suspects, most likely first:
+
+1. **The volume of smoke triangles.** `DrawTexturedPoly` requests are kept by the game in space of fixed size shared by all resources. 2.2.0 asked for up to 2,740 a frame for one cast (cap 4,000); each carries three positions. This is the only thing in the resource that sends thousands of coordinates a frame to the game, and it begins at the cast. Not proven.
+2. **Textures made at the moment of first use.** `CreateRuntimeTxd` and three `CreateRuntimeTextureFromImage` calls ran in the frame of the first draw, i.e. in the same half second.
+3. The grab (task clear, freeze, animation on a ped) or the streamed arcane particles. Neither fits the crash site well: both would be expected to fail inside their own subsystems.
+4. Another resource, by coincidence.
+
+| Change | Reason |
+|---|---|
+| `Config.Draw.maxTriangles` 4,000 → 900, with four detail levels chosen per frame from the previous frame's demand (`client/core/draw.lua`) | Suspect 1. Stays below the only published figure for this engine family (1,024 script draw requests a frame in FiveM's Red Dead Redemption 2 code). Detail degrades evenly instead of cutting off the arms drawn last. |
+| Ribbons can skip every second point (`stride`) | The lowest detail level: half the triangles, still one unbroken strip. |
+| Textures are made by `Draw.Prepare()` from a start-up thread (`textureDelay`, 2 s), used from 500 ms later, and only if all three loaded | Suspect 2. Also removes a hitch from the first cast. |
+| `Config.Draw.ribbons`, `textured`, `detail`; `/obt_smoke` for everyone | A ten-second test that separates suspect 1 and 2 from the rest, and a way for a single player to protect themselves. |
+| `Obt.Crumb`: power start, stop and remote start are logged in DevMode without `/obt_trace` | The dump's log could not say which power ran or on whose client; the next one will. |
+| `/obt_debug` shows peak triangles and the detail level | To see how close a scene comes to the budget. |
+
+Not changed: the grab sequence and the particles. They were hardened in 2.2.0 and nothing in the dump points at them; README, *If the game crashes*, gives the steps to test them if the crash survives `/obt_smoke off`.
+
+Checks after the change: 139 client checks and 25 server checks against stand-in natives pass, among them: no texture is ever created by a draw call; six cocooning arms stay within 900 triangles in every frame with all six arms and the cocoon still drawn; the coarse strip has no gaps; `ribbons = false` draws nothing. As before, none of this was run in GTA V.
+
+## 9. Changes in 2.3.0: smoke that asks nothing unusual of the game
+
+Request: "Just craft an obten in which the smoke will not crash anyone."
+
+Section 8 could not prove which of several things crashed the client. Instead of narrowing it down by experiment on a live server, 2.3.0 removes every candidate from the default configuration.
+
+| Was (2.2.1) | Is (2.3.0, default) |
+|---|---|
+| Tentacles, wisps and the Shroud drawn by script: up to 900 `DrawTexturedPoly` requests per frame (2,740 in 2.2.0) | **No polygon is drawn by this script.** `Draw.Tentacle` / `Draw.Wisp` place looped base-game smoke emitters along the same curves (`Config.FX.slots.limb`, first choice `scr_recartheft` / `scr_wheel_burnout`, tinted). |
+| Three textures created at run time | **None created.** `Draw.Prepare` runs only if ribbon mode is chosen. |
+| Third-party streamed particle files (`rnt_mg_arcane`, `rnt_aw_arcane`) played when another resource streams them | **Not played**: `Config.FX.streamed = false`. |
+| The Shroud's solid cloud: three large textured discs plus 18 drawn columns | One sphere marker (`DrawMarker` type 28) the size of the blind zone: opaque for others, 14 % for the caster. Six smoke emitters round its foot for those who are not the caster. |
+
+How the particle smoke keeps its load small and bounded (`client/core/draw.lua`):
+
+* The k-th tentacle drawn in a frame owns the k-th group of emitters. An emitter is started once and left alone; it is re-made only when its place has moved `respawn` (0.5 m) or its size changed by 40 %. A still scene makes no particle call at all (checked in the harness).
+* At most `emittersPerFrame` (3) emitters are started in a frame and `maxEmitters` (32) exist at once; when more are asked for, every tentacle is thinned alike. They also count against `Config.FX.maxLooped` (64).
+* Smoke on someone who moves is attached to that ped (`StartParticleFxLoopedOnEntity`), like the resource's other looped effects, so running does not re-make it.
+* A group not asked for in a frame is stopped the next frame; everything is stopped when nothing has been asked for in 250 ms, when the cap is lowered below what exists, and on resource stop. Once a second, emitters the game dropped by itself are noticed and made again.
+* `Fx.Quick` never waits: the working candidate of the `limb` slot is found once, in a thread of its own.
+
+Kept as options, off by default: `Config.Draw.mode = 'ribbons'` (the 2.2.1 renderer, unchanged, with its 900-triangle budget) and `Config.FX.streamed = true`. `/obt_smoke particles | ribbons | off | emitters <n>` switches for one player.
+
+What this cannot promise: it was not run in GTA V, so the look of the particle smoke is unseen, and a crash caused by something else (another resource, the game, the grab) would not be touched by it. Every native now used by default for visuals is an everyday one: looped and one-shot particle effects from Rockstar's own assets, markers, decals, timecycles, post-fx, NUI.
+
+Checks: 45 client checks of the particle smoke, 139 of the rest (ribbon mode included), 25 server checks; Lua syntax, native names and argument counts, and all asset names verified as before.
+
 See README.md for the new architecture and TESTING.md for the in-game checklist.
