@@ -8,6 +8,13 @@
 --
 -- Every hold (a grab) carries a duration and is also timed out locally by the victim,
 -- so a lost "release" message can never leave anyone frozen.
+--
+-- Safety rules kept here, because this is where the resource touches other peds:
+--   * Act.Eligible decides which peds may be touched at all (Config.Peds).
+--   * No position, force or size reaches a native unless it is an ordinary number.
+--   * A pinned ped is never ragdolled or pushed: it is let go first.
+--   * Whatever a hold changes on an NPC (frozen, events blocked, animation) is put back when it
+--     ends, also when the NPC changed network owner meanwhile, and a sweep catches leftovers.
 
 Act = {}
 
@@ -30,6 +37,33 @@ local function loadDict(dict)
     return true
 end
 
+-------------------------------------------------------------------------------
+-- Which peds may be touched
+-------------------------------------------------------------------------------
+local function isDummy(ped)
+    return NetworkGetEntityIsNetworked(ped) and Entity(ped).state.obtDummy == true
+end
+
+---May a power touch this ped? Dead peds, and whatever Config.Peds rules out, are left alone.
+function Act.Eligible(ped)
+    if not ped or ped == 0 or not DoesEntityExist(ped) or not IsEntityAPed(ped) then return false end
+    if IsPedDeadOrDying(ped, true) then return false end
+    local rule = Config.Peds or {}
+    if rule.inVehicles == false and IsPedInAnyVehicle(ped, true) then return false end
+    if IsPedAPlayer(ped) then return true end
+    if rule.animals == false and not IsPedHuman(ped) then return false end
+    if rule.scripted == false and IsEntityAMissionEntity(ped) and not isDummy(ped) then return false end
+    return true
+end
+
+-- One line about a ped for the trace log.
+local function describe(ped)
+    if ped == PlayerPedId() then return 'self' end
+    return ('ped %d model %d type %d net %s%s'):format(ped, GetEntityModel(ped), GetPedType(ped),
+        NetworkGetEntityIsNetworked(ped) and tostring(NetworkGetNetworkIdFromEntity(ped)) or 'local',
+        IsPedAPlayer(ped) and ' (player)' or '')
+end
+
 ---Play an animation without blocking the caller (loads the dict in a thread).
 ---flag: 1 = loop, 48/49 = upper body (+loop), 0 = once
 function Act.Anim(ped, dict, clip, flag, durationMs, blendIn)
@@ -41,9 +75,17 @@ function Act.Anim(ped, dict, clip, flag, durationMs, blendIn)
 end
 Act.LoadDict = loadDict
 
+local function pedIsHeld(ped)
+    for _, h in pairs(holds) do
+        if h.ped == ped then return true end
+    end
+    return false
+end
+
 local function playLoop(ped, a)
     CreateThread(function()
-        if loadDict(a[1]) and DoesEntityExist(ped) then
+        -- the hold may have ended while the animation was loading: then do nothing
+        if loadDict(a[1]) and DoesEntityExist(ped) and pedIsHeld(ped) and not IsPedDeadOrDying(ped, true) then
             TaskPlayAnim(ped, a[1], a[2], 4.0, -4.0, -1, 1, 0.0, false, false, false)
         end
     end)
@@ -67,8 +109,12 @@ function Act.IsLocal(ent)
     return (not NetworkGetEntityIsNetworked(ent)) or NetworkHasControlOfEntity(ent)
 end
 
+-- Actions that seize, move or frighten: refused for peds Config.Peds rules out.
+local GUARDED = { grab = true, blast = true, pull = true, flee = true, terror = true }
+
 function Act.Apply(ent, action, params)
     if not ent or ent == 0 or not DoesEntityExist(ent) then return end
+    if GUARDED[action] and not Act.Eligible(ent) then return end
     params = params or {}
     if Act.IsLocal(ent) then
         Act.Exec(ent, action, params, mySid())
@@ -94,15 +140,30 @@ local function pedHasOtherHold(ped, exceptKey)
     return false
 end
 
+-- Put back everything a hold changes on a ped.
+local function restore(ped, isSelf)
+    FreezeEntityPosition(ped, false)
+    StopAnimTask(ped, ANIM.writhe[1], ANIM.writhe[2], 2.0)
+    if isSelf then
+        ClearPedTasks(ped)
+    elseif not isDummy(ped) then
+        SetBlockingOfNonTemporaryEvents(ped, false)   -- the NPC reacts to the world again
+    end
+end
+
 local function endHold(key, why)
     local h = holds[key]
     if not h then return end
     holds[key] = nil
     local ped = h.ped
+    Obt.Trace('hold end (%s) %s', tostring(why), DoesEntityExist(ped) and describe(ped) or 'ped gone')
     if DoesEntityExist(ped) and not pedHasOtherHold(ped, key) then
-        FreezeEntityPosition(ped, false)
-        if h.anim then StopAnimTask(ped, h.anim[1], h.anim[2], 2.0) end
-        if h.self then ClearPedTasks(ped) end
+        if h.self or not NetworkGetEntityIsNetworked(ped) or NetworkHasControlOfEntity(ped) then
+            restore(ped, h.self)
+        else
+            -- the NPC changed network owner while pinned: only its new owner can let it go
+            TriggerServerEvent('obt:unhold', NetworkGetNetworkIdFromEntity(ped))
+        end
     end
     if h.self then
         UI.Struggle(false)
@@ -159,22 +220,25 @@ local function ensureHoldThread()
 end
 
 local function startHold(ped, p, fromSid)
+    if type(p.tag) ~= 'string' or not Act.Eligible(ped) then return end
     local key = tostring(ped) .. ':' .. p.tag
     local isSelf = (ped == PlayerPedId())
     local h = holds[key] or {}
     h.ped, h.tag, h.from, h.self = ped, p.tag, fromSid, isSelf
-    h.untilMs = GetGameTimer() + math.floor((p.dur or 5) * 1000)
-    h.dps = p.dps or 0
+    h.untilMs = GetGameTimer() + math.floor(Obt.Num(p.dur, 0.5, Config.Security.maxHoldSeconds, 5) * 1000)
+    h.dps = Obt.Num(p.dps, 0, 50, 0)
     h.nextDmg = GetGameTimer() + 1000
-    h.taps = p.taps or 12
+    h.taps = Obt.Num(p.taps, 1, 60, 12)
     h.done = h.done or 0
     holds[key] = h
 
-    if IsPedInAnyVehicle(ped, false) then TaskLeaveVehicle(ped, GetVehiclePedIsIn(ped, false), 16) end
-    FreezeEntityPosition(ped, true)
+    Obt.Trace('hold start %s', describe(ped))
     h.anim = ANIM.writhe
+    -- ClearPedTasksImmediately also takes a ped out of a vehicle seat and out of a ragdoll,
+    -- so the ped is on its feet and idle before it is pinned
+    ClearPedTasksImmediately(ped)
+    FreezeEntityPosition(ped, true)
     if isSelf then
-        ClearPedTasksImmediately(ped)
         UI.Toast('Arms of shadow have you! Mash [SPACE] to break free.', 'error')
     else
         SetBlockingOfNonTemporaryEvents(ped, true)
@@ -189,9 +253,12 @@ end
 local EXEC = {}
 
 EXEC.damage = function(ped, p)
-    if (p.amt or 0) > 0 then ApplyDamageToPed(ped, math.floor(p.amt), false) end
-    if (p.ragdoll or 0) > 0 and IsEntityAPed(ped) then
-        SetPedToRagdoll(ped, math.floor(p.ragdoll), math.floor(p.ragdoll), 0, false, false, false)
+    local amt = Obt.Num(p.amt, 0, Config.Security.maxDamage, 0)
+    if amt > 0 then ApplyDamageToPed(ped, math.floor(amt), false) end
+    local rag = Obt.Num(p.ragdoll, 0, 5000, 0)
+    -- a pinned ped is not ragdolled: a frozen ragdoll is a broken ped
+    if rag > 0 and not pedIsHeld(ped) and not IsPedInAnyVehicle(ped, false) then
+        SetPedToRagdoll(ped, math.floor(rag), math.floor(rag), 0, false, false, false)
     end
     if ped == PlayerPedId() then
         Screen.Flash('#1a0010', 160)
@@ -200,14 +267,26 @@ EXEC.damage = function(ped, p)
 end
 
 EXEC.blast = function(ped, p)
-    local from = Obt.V3(p.from) or GetEntityCoords(ped)
-    local dir = GetEntityCoords(ped) - from
+    local amt = Obt.Num(p.amt, 0, Config.Security.maxDamage, 0)
+    if amt > 0 then ApplyDamageToPed(ped, math.floor(amt), false) end
+    -- the blow tears a pinned ped out of whatever holds it, so nothing frozen is ever pushed
+    if pedIsHeld(ped) then
+        for key, h in pairs(holds) do
+            if h.ped == ped then endHold(key, 'blast') end
+        end
+    end
+    local pos = GetEntityCoords(ped)
+    local from = Obt.V3(p.from) or pos
+    local dir = pos - from
     local l = #dir
-    dir = l > 0.01 and dir / l or vector3(0.0, 1.0, 0.0)
-    local f = p.force or 10.0
-    if (p.amt or 0) > 0 then ApplyDamageToPed(ped, math.floor(p.amt), false) end
-    SetPedToRagdoll(ped, 2500, 3500, 0, false, false, false)
-    ApplyForceToEntity(ped, 1, dir.x * f, dir.y * f, f * 0.45, 0.0, 0.0, 0.0, 0, false, true, true, false, true)
+    dir = (l > 0.01 and l < 500.0) and dir / l or vector3(0.0, 1.0, 0.0)
+    local f = Obt.Num(p.force, 0, 40, 10)
+    -- only something that is on foot, alive, loose and has a body in the world can be thrown
+    if not IsPedInAnyVehicle(ped, true) and not IsEntityPositionFrozen(ped) and not IsPedDeadOrDying(ped, true)
+       and DoesEntityHavePhysics(ped) and Obt.SaneV3(dir) then
+        SetPedToRagdoll(ped, 2500, 3500, 0, false, false, false)
+        ApplyForceToEntity(ped, 1, dir.x * f, dir.y * f, f * 0.45, 0.0, 0.0, 0.0, 0, false, true, true, false, true)
+    end
     if ped == PlayerPedId() then
         Screen.Shake('MEDIUM_EXPLOSION_SHAKE', 0.6)
         Screen.Flash('#000000', 350)
@@ -218,8 +297,17 @@ end
 EXEC.grab = function(ped, p, from) startHold(ped, p, from) end
 
 EXEC.release = function(ped, p)
+    local found = false
     for key, h in pairs(holds) do
-        if h.ped == ped and (p.tag == '' or h.tag == p.tag) then endHold(key, 'released') end
+        if h.ped == ped and (p.tag == '' or h.tag == p.tag) then
+            endHold(key, 'released')
+            found = true
+        end
+    end
+    -- no record here: the ped was pinned by a machine that no longer owns it. Let it go anyway.
+    if not found and not pedIsHeld(ped) and ped ~= PlayerPedId() and IsEntityPositionFrozen(ped)
+       and IsEntityPlayingAnim(ped, ANIM.writhe[1], ANIM.writhe[2], 3) then
+        restore(ped, false)
     end
 end
 
@@ -227,16 +315,21 @@ EXEC.pull = function(ped, p)
     local to = Obt.V3(p.to)
     if not to then return end
     to = groundAt(to)
+    if not Obt.SaneV3(to) then return end
+    local isSelf = ped == PlayerPedId()
+    if IsPedInAnyVehicle(ped, true) then
+        if not isSelf then return end          -- an NPC in a vehicle stays where it is
+        ClearPedTasksImmediately(ped)          -- we are taken out of the seat first
+    end
     local from = GetEntityCoords(ped)
     Fx.Burst('burst', from, 1.0)
-    if IsPedInAnyVehicle(ped, false) then TaskLeaveVehicle(ped, GetVehiclePedIsIn(ped, false), 16) Wait(0) end
     SetEntityCoords(ped, to.x, to.y, to.z, false, false, false, false)
     Fx.Burst('appear', to, 1.0)
-    if ped == PlayerPedId() then
+    if isSelf then
         Screen.Postfx(Config.Screen.teleportPostfx, 0)
         Sfx.Play('teleport')
         UI.Toast('Something dragged you through the shadows!', 'warn')
-    else
+    elseif not pedIsHeld(ped) then
         SetPedToRagdoll(ped, 800, 1200, 0, false, false, false)
     end
 end
@@ -244,14 +337,15 @@ end
 EXEC.flee = function(ped, p, from)
     if ped == PlayerPedId() or IsPedAPlayer(ped) then return end
     if pedHasOtherHold(ped, nil) then return end                 -- pinned peds can't run
-    if Entity(ped).state.obtDummy then return end                -- /obt_tp test dummies stand still
-    local casterPed = GetPlayerPed(GetPlayerFromServerId(from))
-    if casterPed == 0 then return end
-    TaskSmartFleePed(ped, casterPed, 60.0, math.floor(p.ms or 6000), false, false)
+    if isDummy(ped) then return end                              -- /obt_tp test dummies stand still
+    local ply = GetPlayerFromServerId(tonumber(from) or -1)
+    local casterPed = ply ~= -1 and GetPlayerPed(ply) or 0
+    if casterPed == 0 or not DoesEntityExist(casterPed) then return end
+    TaskSmartFleePed(ped, casterPed, 60.0, math.floor(Obt.Num(p.ms, 500, 20000, 6000)), false, false)
 end
 
 EXEC.blind = function(ped, p)
-    local dur = math.floor((p.dur or 2) * 1000)
+    local dur = math.floor(Obt.Num(p.dur, 0.5, 15, 2) * 1000)
     if ped == PlayerPedId() then
         Screen.Vignette('victim:blind', 0.75, '#000000')
         SetTimeout(dur, function() Screen.VignetteOff('victim:blind') end)
@@ -264,18 +358,19 @@ EXEC.blind = function(ped, p)
         blinded[ped] = b
     end
     b.untilMs = GetGameTimer() + dur
-    SetPedAccuracy(ped, math.floor(p.acc or 5))
+    SetPedAccuracy(ped, math.floor(Obt.Num(p.acc, 0, 100, 5)))
 end
 
 -- Fear of the Dark: frightening shapes writhe in the shadows around the victim.
 -- NPCs run in terror; a player's own screen darkens, sways and fills with shapes.
 local terrorUntil = 0
 EXEC.terror = function(ped, p, from)
-    local dur = math.floor((p.dur or 8) * 1000)
+    local secs = Obt.Num(p.dur, 1, 20, 8)
+    local dur = math.floor(secs * 1000)
     if ped ~= PlayerPedId() then
         if IsPedAPlayer(ped) then return end
         EXEC.flee(ped, { ms = dur }, from)
-        EXEC.blind(ped, { dur = p.dur or 8, acc = 5 })
+        EXEC.blind(ped, { dur = secs, acc = 5 })
         return
     end
     local fresh = GetGameTimer() > terrorUntil
@@ -310,13 +405,17 @@ end
 
 function Act.Exec(ent, action, params, fromSid)
     local fn = EXEC[action]
-    if not fn or not ent or ent == 0 or not DoesEntityExist(ent) then return end
-    local ok, err = pcall(fn, ent, params or {}, fromSid)
+    if not fn or not ent or ent == 0 or not DoesEntityExist(ent) or not IsEntityAPed(ent) then return end
+    if type(params) ~= 'table' then params = {} end
+    Obt.Trace('act %s on %s', action, describe(ent))
+    local ok, err = pcall(fn, ent, params, fromSid)
     if not ok then Obt.Log('error', 'action %s failed: %s', action, tostring(err)) end
 end
 
--- Restore NPC accuracy after blinding.
+-- Restore NPC accuracy after blinding, and every few seconds look for an NPC that is still
+-- pinned although nothing here holds it (its owner changed, or a message was lost): let it go.
 CreateThread(function()
+    local sweepAt = 0
     while true do
         Wait(500)
         local now = GetGameTimer()
@@ -326,6 +425,18 @@ CreateThread(function()
             elseif now >= b.untilMs then
                 SetPedAccuracy(ped, b.acc)
                 blinded[ped] = nil
+            end
+        end
+        if now >= sweepAt then
+            sweepAt = now + 4000
+            local me = PlayerPedId()
+            for _, ped in ipairs(GetGamePool('CPed')) do
+                if ped ~= me and IsEntityPositionFrozen(ped) and not IsPedAPlayer(ped) and not pedIsHeld(ped)
+                   and IsEntityPlayingAnim(ped, ANIM.writhe[1], ANIM.writhe[2], 3)
+                   and (not NetworkGetEntityIsNetworked(ped) or NetworkHasControlOfEntity(ped)) then
+                    Obt.Trace('sweep: freeing a leftover pinned %s', describe(ped))
+                    restore(ped, false)
+                end
             end
         end
     end
@@ -368,12 +479,13 @@ end)
 -------------------------------------------------------------------------------
 -- Queries shared by the powers
 -------------------------------------------------------------------------------
----Living peds within `radius` of `center` (the local player and power-spawned entities excluded).
+---Living peds within `radius` of `center` that a power may touch (see Act.Eligible). The local
+---player and power-spawned entities are excluded.
 ---@param includePlayers boolean include other players' peds (default true)
 function Act.PedsNear(center, radius, includePlayers)
     local out, me = {}, PlayerPedId()
     for _, ped in ipairs(GetGamePool('CPed')) do
-        if ped ~= me and not Targeting.ignore[ped] and not IsPedDeadOrDying(ped, true)
+        if ped ~= me and not Targeting.ignore[ped] and Act.Eligible(ped)
            and (includePlayers ~= false or not IsPedAPlayer(ped))
            and #(GetEntityCoords(ped) - center) <= radius then
             out[#out + 1] = ped

@@ -101,6 +101,7 @@ local function apply(force)
 end
 
 local frameThread = false
+local ghostNear, ghostScanAt = {}, 0
 local function ensureFrameThread()
     if frameThread then return end
     frameThread = true
@@ -118,13 +119,27 @@ local function ensureFrameThread()
             end
             if e.wet then SetPedWetnessEnabledThisFrame(ped) end
             if e.ghost > 0.0 then
-                local pos = GetEntityCoords(ped)
-                for _, pool in ipairs({ 'CPed', 'CVehicle' }) do
-                    for _, ent in ipairs(GetGamePool(pool)) do
-                        if ent ~= ped and #(GetEntityCoords(ent) - pos) < e.ghost then
-                            SetEntityNoCollisionEntity(ped, ent, true)
-                            SetEntityNoCollisionEntity(ent, ped, true)
+                -- who is close is looked up a few times a second; the no-collision itself has to
+                -- be renewed every frame, but only for those few
+                local now = GetGameTimer()
+                if now >= ghostScanAt then
+                    ghostScanAt = now + 250
+                    ghostNear = {}
+                    local pos = GetEntityCoords(ped)
+                    local reach = e.ghost + 3.0
+                    for _, pool in ipairs({ 'CPed', 'CVehicle' }) do
+                        for _, ent in ipairs(GetGamePool(pool)) do
+                            if ent ~= ped and #(GetEntityCoords(ent) - pos) < reach then
+                                ghostNear[#ghostNear + 1] = ent
+                            end
                         end
+                    end
+                end
+                for i = 1, #ghostNear do
+                    local ent = ghostNear[i]
+                    if DoesEntityExist(ent) then
+                        SetEntityNoCollisionEntity(ped, ent, true)
+                        SetEntityNoCollisionEntity(ent, ped, true)
                     end
                 end
             end
@@ -134,8 +149,18 @@ local function ensureFrameThread()
     end)
 end
 
+-- Multipliers handed to the game are kept inside the ranges the game accepts.
+local RANGE = { alpha = { 0, 255 }, moveRate = { 0.5, 1.6 }, sprint = { 1.0, 1.49 }, defense = { 0.05, 1.0 },
+                meleeDefense = { 0.05, 1.0 }, meleeDamage = { 1.0, 10.0 }, noise = { 0.0, 1.0 }, ghost = { 0.0, 15.0 } }
+
 ---Push modifiers for an owner (replaces that owner's previous set).
 function Mods.Push(owner, m)
+    for k, lim in pairs(RANGE) do
+        if m[k] ~= nil then
+            m[k] = Obt.Num(m[k], lim[1], lim[2], DEFAULTS[k])
+            if k == 'alpha' then m[k] = math.floor(m[k]) end
+        end
+    end
     stack[owner] = m
     apply(false)
     ensureFrameThread()

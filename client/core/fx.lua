@@ -102,7 +102,7 @@ local function track(owner, hobj)
 end
 
 local function clampScale(s, c)
-    return Obt.Clamp((s or 1.0) * (c and c.scale or 1.0), 0.01, CFG.maxScale)
+    return Obt.Num((tonumber(s) or 1.0) * (c and c.scale or 1.0), 0.01, CFG.maxScale, 1.0)
 end
 
 -------------------------------------------------------------------------------
@@ -209,7 +209,7 @@ end
 
 ---Looped effect at fixed world coordinates.
 function Fx.AtCoord(owner, slot, coords, scale, rot)
-    if not coords then return nil end
+    if not Obt.SaneV3(coords) then return nil end
     rot = rot or vector3(0.0, 0.0, 0.0)
     if looped < CFG.maxLooped then
         local h, c = run(slot, function(c)
@@ -229,7 +229,7 @@ end
 
 ---One-shot effect at coords (vanish/appear/hit/blast). Not owned: it ends by itself.
 function Fx.Burst(slot, coords, scale)
-    if not coords then return false end
+    if not Obt.SaneV3(coords) then return false end
     local ok = run(slot, function(c)
         if c.tint then SetParticleFxNonLoopedColour(CFG.tint[1], CFG.tint[2], CFG.tint[3]) end
         return StartParticleFxNonLoopedAtCoord(c[2], coords.x, coords.y, coords.z, 0.0, 0.0, 0.0, clampScale(scale, c), false, false, false) and true or nil
@@ -244,7 +244,7 @@ end
 function Fx.Stop(hobj)
     if not hobj then return end
     if hobj.h then
-        StopParticleFxLooped(hobj.h, false)
+        if DoesParticleFxLoopedExist(hobj.h) then StopParticleFxLooped(hobj.h, false) end
         hobj.h = nil
         looped = math.max(0, looped - 1)
     else
@@ -339,7 +339,7 @@ end)
 AddEventHandler('onResourceStop', function(res)
     if res ~= Obt.Resource then return end
     Fx.StopAll()
-    for asset, ok in pairs(assets) do
-        if ok then RemoveNamedPtfxAsset(asset) end
-    end
+    -- The particle assets are NOT removed by hand. FiveM gives back what this resource asked for
+    -- when it stops; pulling 'core', or the arcane assets another resource is still playing, out
+    -- from under the game is a risk with nothing to gain.
 end)

@@ -93,7 +93,7 @@ RegisterPower({
     remote = {
         start = function(r, data)
             r.store.center = Obt.V3(data.c)
-            r.store.radius = tonumber(data.r) or 1.8
+            r.store.radius = Obt.Num(data.r, 0.5, 10.0, 1.8)
         end,
         move = function(r, data) r.store.center = Obt.V3(data.c) or r.store.center end,
         tick = function(r)

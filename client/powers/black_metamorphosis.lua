@@ -2,22 +2,24 @@
 -- •••• Black Metamorphosis – your body blackens into living shadow armour. Tentacles sprout from
 -- your back; you take far less damage and hit far harder. [H] lashes every tentacle forward,
 -- hurling everyone in front of you.
--- Visible in 10s: charred, dark-tinted body with an aura, four arms of smoke swaying behind you;
+-- Visible in 10s: charred, dark-tinted body with an aura, six long arms of smoke swaying behind you;
 -- press H near a dummy and it is thrown.
 
-local function backTentacles(ped, n, t, lashK, lashRange)
+local function backTentacles(ped, n, t, lashK, lashRange, len, girth)
     local f = GetEntityForwardVector(ped)
     local r = vector3(f.y, -f.x, 0.0)
     local up = vector3(0.0, 0.0, 1.0)
     local spine = GetPedBoneCoords(ped, Bones.spine3, 0.0, 0.0, 0.0)
     for i = 1, n do
         local side = (i - (n + 1) / 2) / math.max(1, (n - 1) / 2) -- -1..1
-        local base = spine - f * 0.16 + r * side * 0.14 + up * 0.05 * math.abs(side)
-        local idle = base - f * 1.1 + r * side * 0.9 + up * (0.7 + math.sin(t * 2.0 + i) * 0.25)
+        local base = spine - f * 0.16 + r * side * 0.16 + up * 0.05 * math.abs(side)
+        -- at rest they fan out behind and above the shoulders; the outer ones reach widest
+        local idle = base - f * (len * 0.65) + r * side * (len * 0.75)
+            + up * (len * (0.55 - 0.2 * math.abs(side)) + math.sin(t * 2.0 + i) * 0.25)
         local strike = base + f * (lashRange * 0.75) + r * side * 1.6 + up * (math.sin(i) * 0.3)
         local tip = idle + (strike - idle) * lashK
         Draw.Tentacle(base, tip, t, {
-            seg = 12, r0 = 0.11, r1 = 0.035, sway = 0.25 * (1.0 - lashK) + 0.05,
+            seg = 14, r0 = 0.11 * girth, r1 = 0.035 * girth, sway = 0.28 * (1.0 - lashK) + 0.05,
             phase = i * 2.1, lift = 0.5,
         })
     end
@@ -43,7 +45,7 @@ RegisterPower({
         Sfx.Play('land')
         ctx.store.lashAt = -1e9
         ctx.store.lashes = 0
-        ctx:relay('start', { n = cfg.tentacles })
+        ctx:relay('start', { n = cfg.tentacles, l = cfg.tentacleLength, g = cfg.tentacleThickness })
         ctx:hint({ '[H] Tentacle lash', 'Damage taken x' .. cfg.damageTaken .. ' · melee x' .. cfg.meleeDamage })
     end,
 
@@ -68,7 +70,7 @@ RegisterPower({
                     for _, victim in ipairs(Act.PedsNear(pos, cfg.lashRange, true)) do
                         local d = GetEntityCoords(victim) - pos
                         local l = #d
-                        if l < 0.5 or (d.x * f.x + d.y * f.y) / l >= cosCone then
+                        if l < 0.5 or (d.x * f.x + d.y * f.y) / l >= cosCone then  -- l is never 0 here
                             ctx:act(victim, 'blast', { amt = cfg.lashDamage, force = cfg.lashForce, from = Obt.T3(pos) })
                             ctx:burst('hit', GetEntityCoords(victim), 0.8)
                             st.hits = (st.hits or 0) + 1
@@ -93,7 +95,7 @@ RegisterPower({
         local since = (now - st.lashAt) / 1000.0
         local k = 0.0
         if since < 0.12 then k = since / 0.12 elseif since < 0.55 then k = 1.0 - (since - 0.12) / 0.43 end
-        backTentacles(ped, cfg.tentacles, t, Obt.Smooth(math.max(0.0, k)), cfg.lashRange)
+        backTentacles(ped, cfg.tentacles, t, Obt.Smooth(math.max(0.0, k)), cfg.lashRange, cfg.tentacleLength, cfg.tentacleThickness)
     end,
 
     verify = function(ctx)
@@ -103,15 +105,21 @@ RegisterPower({
     end,
 
     remote = {
-        start = function(r, data) r.store.n = tonumber(data.n) or 4 r.store.lashAt = -1e9 end,
+        start = function(r, data)
+            r.store.n = math.floor(Obt.Num(data.n, 1, 12, 6))
+            r.store.l = Obt.Num(data.l, 0.5, 5.0, 1.7)
+            r.store.g = Obt.Num(data.g, 0.5, 3.0, 1.0)
+            r.store.lashAt = -1e9
+        end,
         lash = function(r) r.store.lashAt = GetGameTimer() end,
         tick = function(r)
             local ped = r:ped()
-            if ped == 0 or not DoesEntityExist(ped) then return end
+            if ped == 0 or not DoesEntityExist(ped) or IsEntityDead(ped) then return end
             local since = (GetGameTimer() - r.store.lashAt) / 1000.0
             local k = 0.0
             if since < 0.12 then k = since / 0.12 elseif since < 0.55 then k = 1.0 - (since - 0.12) / 0.43 end
-            backTentacles(ped, r.store.n, r:elapsed(), Obt.Smooth(math.max(0.0, k)), Obt.PowerCfg('BlackMetamorphosis').lashRange)
+            backTentacles(ped, r.store.n, r:elapsed(), Obt.Smooth(math.max(0.0, k)),
+                Obt.PowerCfg('BlackMetamorphosis').lashRange, r.store.l, r.store.g)
         end,
     },
 })

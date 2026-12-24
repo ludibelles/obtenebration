@@ -4,7 +4,7 @@ lua54 'yes'
 
 name        'obtenebration'
 description 'Obtenebration – standalone Lasombra shadow powers (6 powers + 4 combination disciplines, no framework required)'
-version     '2.1.0'
+version     '2.2.0'
 
 -- OneSync is assumed (server reads player/entity coordinates for validation).
 

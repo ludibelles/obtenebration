@@ -46,10 +46,33 @@ Config.Access = {
 Config.Hooks = {
     -- onActivate   = function(info) end,
     -- onDeactivate = function(info) end,
+    -- Server side. Return a player's dots, or nil to use Config.Dots. Called when they join and
+    -- whenever exports.obtenebration:RefreshDots(playerId) is called.
+    -- getDots = function(playerId) return { Obtenebration = 4, Fortitude = 2 } end,
 }
 
 -- Powers listed here are removed from the menu and refused by the server.
 Config.DisabledPowers = {
+}
+
+-- Discipline dots. This resource keeps no character sheet, so these are the dots every player
+-- is taken to have. Armor of the Abyss scales with them.
+-- To give each player their own dots from your character system, call from a server script:
+--     exports.obtenebration:SetDots(playerId, { Obtenebration = 4, Fortitude = 2 })
+-- or fill in Config.Hooks.getDots below. /obt_dots <obtenebration> <fortitude> sets your own (dev).
+Config.Dots = {
+    Obtenebration = 5,
+    Fortitude     = 5,
+    max           = 10,   -- no discipline counts for more than this
+}
+
+-- Which peds the area powers may touch (tentacles, fear, the Shroud, the lash).
+-- These exist to prevent glitches: human animations break on animals, and seizing or throwing
+-- someone who is sitting in a moving vehicle leaves them in a broken state.
+Config.Peds = {
+    animals    = false,   -- false = animals are ignored
+    inVehicles = false,   -- false = people sitting in vehicles are ignored (they are fair game once they get out)
+    scripted   = true,    -- peds spawned by other resources (shopkeepers, job NPCs). false = they are ignored
 }
 
 -------------------------------------------------------------------------------
@@ -219,9 +242,10 @@ Config.Draw = {
     target  = { 150, 80, 255, 190 },  -- targeting reticle
     thickness    = 3.6,               -- smoke width per metre of tentacle radius (soft edges look thinner than they are)
     strands      = 2,                 -- thin strands winding round each tentacle (0 = none, cheaper)
+    detailRange  = 35.0,              -- beyond this the strands and the dense spine are left out (cheaper)
     pools        = true,              -- black pools on the ground under tentacles and where you step out
     maxPools     = 12,
-    maxTriangles = 3000,              -- hard cap on smoke triangles per frame
+    maxTriangles = 4000,              -- hard cap on smoke triangles per frame
     sight        = 160.0,             -- no smoke is drawn farther than this from the camera
 }
 
@@ -278,29 +302,44 @@ Config.Powers = {
     },
 
     -- •• Shroud of Night (V20 p.189): a cloud of absolute darkness at the aimed point. It stays where
-    -- it is cast. The caster sees straight through it; everyone else inside sees nothing at all.
+    -- it is cast.
+    --   Anyone inside (except the caster) sees nothing at all: the screen is black.
+    --   Anyone outside (except the caster) sees a solid black cloud and cannot see into it.
+    --   The caster sees the same cloud, but faint, and sees through it from outside and inside.
     ShroudOfNight = {
         duration = 45, cooldown = 15, blood = 1, range = 50.0,
-        radius        = 7.0,
-        darkness      = 1.0,      -- how black the screen is for anyone inside (1.0 = complete darkness)
-        timecycle     = 'superDARK', -- also applied inside, so the dark fades in instead of snapping
-        casterSees    = true,     -- the caster is never blinded and sees only a faint outline of the cloud
-        outsideOpacity = 0.9,     -- how solid the smoke looks to OTHER people standing outside (0 = just wisps)
-        npcAccuracy   = 2,
-        npcsFlee      = true,     -- V20: mortals inside panic and flee
+        radius         = 7.0,
+        darkness       = 1.0,     -- how black the screen is for anyone inside (1.0 = complete darkness)
+        timecycle      = 'superDARK', -- also applied inside, so the dark fades in instead of snapping
+        outsideOpacity = 1.0,     -- how solid the cloud is for OTHER people looking at it (1.0 = nothing shows through)
+        casterOpacity  = 0.14,    -- how solid the same cloud is for the caster (0 = only the ring on the ground)
+        casterSees     = true,    -- false = the caster is blinded inside like everyone else
+        prompt         = true,    -- people inside get an on-screen prompt telling them what is happening
+        npcAccuracy    = 2,
+        npcsFlee       = true,    -- V20: mortals inside panic and flee
     },
 
     -- ••• Arms of the Abyss (V20 p.189): tentacles erupt in front of you and constrict anyone near.
     ArmsOfAbyss = {
         duration = 25, cooldown = 20, blood = 2, range = 30.0,
-        anchorDistance = 3.0,     -- metres in front of you where they erupt
-        tentacles      = 4,
-        length         = 3.2,     -- idle tentacle height
-        reach          = 9.0,     -- grab radius around the anchor
+        anchorDistance = 3.5,     -- metres in front of you where they erupt
+        tentacles      = 6,       -- how many arms rise (each can hold one victim)
+        length         = 4.6,     -- idle tentacle height
+        thickness      = 1.4,     -- 1.0 = the old girth; applies to these arms only
+        spread         = 0.9,     -- radius of the ring the arms rise from
+        reach          = 10.0,    -- grab radius around the anchor
         dps            = 7,       -- constriction damage per second
         grabSeconds    = 10,
         struggleTaps   = 14,      -- presses a grabbed PLAYER needs to break free
         regrabDelay    = 4,
+        -- How much of the victim a grabbing arm covers. Each grab rolls once:
+        --   below cocoonChance  -> the arm winds from the knees to the neck (most of the body hidden)
+        --   below wrapChance    -> it coils round the torso
+        --   otherwise           -> it just holds on at the chest
+        wrapChance     = 0.80,
+        cocoonChance   = 0.35,
+        coilTurns      = 2.5,      -- times round the torso (1-5)
+        cocoonTurns    = 5.0,      -- times round the body, knees to neck (1-5; 5 hides nearly all of it)
     },
 
     -- •••• Black Metamorphosis (V20 p.189-190): blackened, shadow-armoured body with tentacle lash.
@@ -314,7 +353,9 @@ Config.Powers = {
         lashConeDeg   = 70,
         lashForce     = 14.0,
         lashCooldown  = 1.2,
-        tentacles     = 4,
+        tentacles     = 6,
+        tentacleLength    = 1.7,  -- how far the arms on your back reach (metres)
+        tentacleThickness = 1.4,  -- 1.0 = the old girth
         fearRadius    = 8.0,      -- V20: NPCs this close flee in terror (0 = off)
     },
 
@@ -349,11 +390,15 @@ Config.Powers = {
     },
 
     -- Armor of the Abyss (Obtenebration •••, Fortitude •••): a suit of hardened shadow.
+    -- You take less weapon and melee damage for every dot of Obtenebration AND every dot of Fortitude
+    -- you have (see Config.Dots), and your armour bar is filled when you cast it.
+    -- Example: Obtenebration 5 + Fortitude 5 = 10 dots x 3% = 30% less damage.
     ArmorOfTheAbyss = {
         duration = 60, cooldown = 30, blood = 1,
-        damageTaken = 0.65,       -- weapon/melee damage multiplier while armoured (0.65 = 35% less damage)
-        armorFill   = 1.0,        -- on cast, your armour bar is filled to this share of its maximum (1.0 = full, 0 = leave it)
-        alpha       = 235,
+        reductionPerDot = 0.03,   -- 0.03 = 3% less damage per dot
+        maxReduction    = 0.75,   -- never more than this, whatever the dots
+        armorFill       = 1.0,    -- on cast, your armour bar is filled to this share of its maximum (1.0 = full, 0 = leave it)
+        alpha           = 235,
     },
 
     -- Shroud of Absence (Obfuscate •••, Obtenebration •••): an area no one looks at.
@@ -380,4 +425,8 @@ Config.Dev = {
     dummyHealth = 1000,
     maxDummies  = 3,
     selfTestHold = 1.6,        -- seconds each power stays up during /obt_all
+    -- Crash hunting. true = every power stage and every action on a ped is printed to F8, which
+    -- FiveM also writes to its log file, so the last line before a crash names what was running.
+    -- /obt_trace switches it on and off in game.
+    trace        = false,
 }

@@ -81,7 +81,8 @@ RegisterNetEvent('obt:rfx', function(sid, id, phase, data)
 
     if phase == 'start' then
         if live[key] then stopR(key) end
-        local life = tonumber(data.life) or 120
+        Obt.Trace('remote start %s from player %d', id, sid)
+        local life = Obt.Num(data.life, 1, 3600, 120)
         local r = setmetatable({
             sid = sid, id = id, data = data, key = 'remote:' .. key, t0 = GetGameTimer(),
             expires = GetGameTimer() + math.floor(life * 1000) + 5000, store = {},
