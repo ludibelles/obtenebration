@@ -67,11 +67,12 @@ Config.Dots = {
 }
 
 -- Which peds the area powers may touch (tentacles, fear, the Shroud, the lash).
--- These exist to prevent glitches: human animations break on animals, and seizing or throwing
--- someone who is sitting in a moving vehicle leaves them in a broken state.
+-- These exist to prevent glitches: human animations break on animals, and frightening or
+-- throwing someone who is sitting in a moving vehicle leaves them in a broken state.
 Config.Peds = {
     animals    = false,   -- false = animals are ignored
-    inVehicles = false,   -- false = people sitting in vehicles are ignored (they are fair game once they get out)
+    inVehicles = false,   -- false = fear, the lash, the Shroud and Shadowstep's drag leave people sitting in
+                          -- vehicles alone. Arms of the Abyss has its own switch: Config.Powers.ArmsOfAbyss.vehicles
     scripted   = true,    -- peds spawned by other resources (shopkeepers, job NPCs). false = they are ignored
 }
 
@@ -350,6 +351,10 @@ Config.Powers = {
         thickness      = 1.4,     -- 1.0 = the old girth; applies to these arms only
         spread         = 0.9,     -- radius of the ring the arms rise from
         reach          = 10.0,    -- grab radius around the anchor
+        vehicles       = true,    -- true = the arms catch vehicles as well: a car, bike or truck that comes within
+                                  -- reach is stopped dead and whoever sits in it is dragged out and held like
+                                  -- anyone on foot (one arm per person). false = people in vehicles are left alone.
+                                  -- Boats, trains and anything that is off the ground are never reached into.
         dps            = 7,       -- constriction damage per second
         grabSeconds    = 10,
         struggleTaps   = 14,      -- presses a grabbed PLAYER needs to break free

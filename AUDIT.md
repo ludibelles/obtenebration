@@ -327,4 +327,31 @@ Every loop in the client was read and measured with a frame-by-frame scheduler t
 
 141 + 88 client checks and 25 server checks against stand-in natives; Lua syntax of all 28 files; every native's name, side and argument count; every asset name (the 7 arcane effects cannot be verified against game data, as before); no entity-outline native anywhere in the source or called in any test. Not run in GTA V.
 
+---
+
+## 11. Changes in 2.4.1: the arms catch vehicles again
+
+**Reported:** "We have lost the functionality of Arms of the Abyss. They are no longer grabbing onto cars."
+
+**Cause.** Not 2.4.0: the hardening of 2.2.0 (section 7). `Config.Peds.inVehicles = false` made every seizing power skip anyone sitting in a vehicle, Arms of the Abyss included, in both places it matters: `Act.PedsNear` (the arms never chose them) and the guard in `Act.Apply` / `startHold` (a grab that arrived was refused). On a street nearly everyone within reach is in a car, so the arms stood there and took nobody.
+
+**Why it had been switched off.** Up to 2.1.0 a grab did `TaskLeaveVehicle(ped, veh, 16)` and froze the ped in the same breath. The ped was pinned before the leave task had run: half in the car, or in the seat with its tasks blocked. That was one of the "ped issues".
+
+**Now.**
+
+| Step | On the machine that owns the victim (`startHold` in `client/core/act.lua`) |
+|---|---|
+| 1 | `catchVehicle`: the vehicle is stopped (`SetVehicleForwardSpeed 0`) if this machine moves it; the engine is cut if the victim is its driver. |
+| 2 | A place to stand is found beside it: the side the victim sat on, half the model's width + 0.7 m out, on the ground. A side is rejected if the ground there is more than 2.5 m above or below the vehicle (a drop, a ledge) or if world geometry lies between the seat and the spot (one line-of-sight probe). Then the other side; then none. |
+| 3 | `ClearPedTasksImmediately` takes the ped out of the seat, `SetEntityCoords` puts it on that spot (if one was found), and only then is it frozen and the writhing animation started, exactly as for someone on foot. |
+
+* `Act.Eligible(ped, fromVehicle)` and `Act.PedsNear(..., fromVehicle)`: the grab, and only the grab, passes `fromVehicle`. Fear, the lash, Shadowstep's drag and the Shroud keep the rule of `Config.Peds.inVehicles`.
+* Never reached into: boats (class 14), trains (21), and any vehicle that is off the ground (`IsEntityInAir`). A helicopter standing on the ground is fair game.
+* `Config.Powers.ArmsOfAbyss.vehicles` (default `true`) is the switch; it is read on both the caster's and the victim's side.
+* A held player can no longer press **F** (control 23) to start entering a vehicle while pinned.
+* No new loop and no new per-frame call: the extra questions are asked only about peds already inside the arms' reach, three times a second, and the vehicle work happens once per grab.
+* Nothing changed on the server: it already relays `grab` to the victim's owner and remembers the hold for cleanup.
+
+**Checked.** 29 new checks (117 in `tests_v24.lua`): who is eligible (car, boat, train, grounded and flying helicopter, car in mid-jump), driver and passenger both seized by a cast, the car stopped and its engine cut, each set down on their own side and on the ground, still within reach so the hold lasts, released when the power ends, the switch off (also for a grab sent by another player), wall on one side, walls on both, a drop on one side, a vehicle another machine moves, a passenger (engine left running), and the player dragged out of their own car. Not run in GTA V.
+
 See README.md for the new architecture and TESTING.md for the in-game checklist.
