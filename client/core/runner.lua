@@ -219,7 +219,7 @@ function Runner.Stop(id, reason)
     ctx.alive = false
     ctx.fast = (reason == 'resourceStop')
     reason = reason or 'stopped'
-    Obt.Trace('power stop %s (%s)', id, reason)
+    Obt.Crumb('power stop %s (%s)', id, reason)
 
     if ctx.def.onStop then
         local ok, err = pcall(ctx.def.onStop, ctx, reason)
@@ -416,7 +416,7 @@ function Runner.Activate(id, opts)
         Sfx.Cue('activate')
         TriggerEvent('obt:stateChanged')
 
-        Obt.Trace('power start %s', id)
+        Obt.Crumb('power start %s', id)
         if def.onStart then
             local ok, err = pcall(def.onStart, ctx)
             if not ok then

@@ -245,8 +245,20 @@ Config.Draw = {
     detailRange  = 35.0,              -- beyond this the strands and the dense spine are left out (cheaper)
     pools        = true,              -- black pools on the ground under tentacles and where you step out
     maxPools     = 12,
-    maxTriangles = 4000,              -- hard cap on smoke triangles per frame
     sight        = 160.0,             -- no smoke is drawn farther than this from the camera
+
+    -- How much the smoke may ask of the game. Every triangle is one request to the game, and the
+    -- game has only so much room for what ALL scripts on the server ask it to draw in a frame.
+    -- The renderer stays inside maxTriangles by itself: a busy scene first loses the dense spine
+    -- and the winding strands, then half its points – never whole tentacles, unless even that is
+    -- not enough. If a client crashes while smoke is on screen, lower these (see README, "If
+    -- the game crashes"); /obt_smoke changes them in game for a quick test.
+    maxTriangles = 900,               -- smoke triangles per frame, all powers together (a full six-arm cast wants ~950)
+    detail       = 3,                 -- most detail ever used: 3 = everything, 2 = no spine and one strand,
+                                      -- 1 = edge + body only, 0 = coarse (half the points)
+    ribbons      = true,              -- false = draw no smoke at all (particles, pools, sounds and effects remain)
+    textured     = true,              -- false = plain hard-edged strips; none of our own textures are created
+    textureDelay = 2000,              -- ms after the resource starts before the smoke textures are made
 }
 
 -- Native game sounds: { soundName, soundSet }. Every pair is present in the GTA V

@@ -338,8 +338,8 @@ RegisterCommand('obt_debug', function()
             lines[#lines + 1] = ('Particles: %d looped / %d owners / %d fallbacks'):format(st.looped, st.owners, st.fallbacks)
             lines[#lines + 1] = 'Resolved: ' .. (#st.resolved > 0 and table.concat(st.resolved, ', ') or '—')
             local ds = Draw.Stats()
-            lines[#lines + 1] = ('Smoke: %d / %d triangles · %s · pools %d'):format(ds.tris, ds.max,
-                ds.textured and 'textured' or 'plain strips', ds.pools)
+            lines[#lines + 1] = ('Smoke: %d / %d triangles (peak %d) · detail %d · %s · pools %d'):format(ds.tris, ds.max,
+                ds.peak, ds.detail, not ds.on and 'OFF' or ds.textured and 'textured' or 'plain strips', ds.pools)
             lines[#lines + 1] = ('Holds %d · Remote visuals %d · Dummies %d · Peds %d · Vehicles %d'):format(
                 Act.HoldCount(), Remote.Count(), #aliveDummies(), countPool('CPed'), countPool('CVehicle'))
             lines[#lines + 1] = ('Cam %s · TC idx %d · alpha %d · frozen %s · invincible %s'):format(

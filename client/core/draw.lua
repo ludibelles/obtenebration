@@ -19,22 +19,58 @@ local CFG = Config.Draw
 local sin, cos, sqrt, floor, min, max, pi = math.sin, math.cos, math.sqrt, math.floor, math.min, math.max, math.pi
 
 -------------------------------------------------------------------------------
--- Frame state: camera position and a triangle budget, refreshed once per frame
+-- Frame state: camera position, the triangle budget and the detail level
 -------------------------------------------------------------------------------
+-- Every triangle of smoke is one request to the game, and the game keeps what scripts ask it
+-- to draw in a store of fixed size that ALL resources on the server share. How big that store
+-- is, is not documented anywhere, so this file is frugal on purpose:
+--   * a hard cap (Config.Draw.maxTriangles): past it, nothing more is drawn this frame;
+--   * a detail level 0..3, chosen each frame from what the frame before asked for, so that a
+--     busy scene gives up its fine strands first instead of losing whole tentacles at the cap.
+--       3  edge + body + dense spine + winding strands      (5 strips per tentacle)
+--       2  edge + body + one strand                         (3 strips)
+--       1  edge + body                                      (2 strips)
+--       0  edge + body with half the points; a coil round a body keeps only its body strip
 local cam = { frame = -1, x = 0.0, y = 0.0, z = 0.0 }
 local tris = 0        -- triangles drawn so far this frame
 local lastTris = 0    -- total of the frame before (for /obt_debug)
-local MAX_TRIS = CFG.maxTriangles or 3000
+local peakTris = 0    -- most in any one frame since the last Draw.Stats(true)
+local MAX_TRIS = CFG.maxTriangles or 900
+local TOP      = CFG.detail or 3          -- the most detail ever used
 local SIGHT    = CFG.sight or 160.0
+local ON       = CFG.ribbons ~= false     -- false = no smoke is drawn at all (crash test)
+local TEXTURED = CFG.textured ~= false    -- false = plain strips, no textures of our own
+local detail   = 1                        -- detail level of the frame being drawn
+-- what this frame asks for, in strip segments at full detail (the next frame's level is chosen from it)
+local dLimb, dCoil, dWisp, dPuff = 0, 0, 0, 0
+
+---Triangles the frame before would have cost at `level`.
+local function cost(level)
+    local strands = CFG.strands or 2
+    local limb = level >= 3 and 3 + strands or level == 2 and 2 + min(strands, 1) or level == 1 and 2 or 1
+    local coil = level >= 3 and 3 or level >= 1 and 2 or 1
+    local wisp = level >= 1 and 1 or 0.5
+    return 2 * (dLimb * limb + dCoil * coil + dWisp * wisp + dPuff)
+end
 
 local function frame()
     local f = GetFrameCount()
     if cam.frame == f then return end
+    local resumed = f - cam.frame > 1     -- nothing was drawn last frame: there is nothing to go by
     cam.frame = f
     local p = GetFinalRenderedCamCoord()
     cam.x, cam.y, cam.z = p.x, p.y, p.z
+    if tris > peakTris then peakTris = tris end
     lastTris = tris
     tris = 0
+    detail = min(3, TOP)
+    if not resumed then                   -- (first frame of a cast: full detail, the cap still holds)
+        detail = 0
+        for level = min(3, TOP), 1, -1 do
+            if cost(level) <= MAX_TRIS then detail = level break end
+        end
+    end
+    dLimb, dCoil, dWisp, dPuff = 0, 0, 0, 0
 end
 
 ---Metres from the camera to `p`.
@@ -44,26 +80,52 @@ local function away(p)
 end
 
 -------------------------------------------------------------------------------
--- Textures (made once, from the PNGs shipped in textures/)
+-- Textures (made once, shortly after the resource starts, from the PNGs in textures/)
 -------------------------------------------------------------------------------
-local txd   -- nil = not tried yet, false = could not be made, string = dictionary name
+-- They are NOT made at the moment of the first cast: that would put the making of a texture,
+-- its first use and a burst of new draw requests into the same instant. Until they are ready
+-- (and when they cannot be made at all) smoke is drawn as plain, thinner strips.
+local txd = false     -- false = none (yet), string = dictionary name
+local txdAt = 0       -- game time from which `txd` may be used
+local prepared = false
 
 local function textures()
-    if txd ~= nil then return txd end
-    txd = false
-    -- a fresh name every time: a dictionary from before a restart may still be alive
-    local name = ('obt_smoke_%d'):format(GetGameTimer())
-    local handle = CreateRuntimeTxd(name)
-    if handle and handle ~= 0 then
-        CreateRuntimeTextureFromImage(handle, 'smoke', 'textures/smoke.png')
-        CreateRuntimeTextureFromImage(handle, 'wisp', 'textures/wisp.png')
-        CreateRuntimeTextureFromImage(handle, 'puff', 'textures/puff.png')
-        txd = name
-    else
-        Obt.Log('warn', 'smoke textures could not be created – drawing plain strips instead')
+    if not TEXTURED or not txd then return false end
+    if txdAt ~= 0 then
+        if GetGameTimer() < txdAt then return false end
+        txdAt = 0
     end
     return txd
 end
+
+---Make the smoke textures. Called once by the thread below; safe to call again.
+function Draw.Prepare()
+    if prepared or CFG.textured == false then return end
+    prepared = true
+    -- a fresh name every time: a dictionary from before a restart may still be alive
+    local name = ('obt_smoke_%d'):format(GetGameTimer())
+    local handle = CreateRuntimeTxd(name)
+    if not handle or handle == 0 then
+        Obt.Log('warn', 'smoke textures could not be created – drawing plain strips instead')
+        return
+    end
+    for _, tex in ipairs({ 'smoke', 'wisp', 'puff' }) do
+        local h = CreateRuntimeTextureFromImage(handle, tex, ('textures/%s.png'):format(tex))
+        if not h or h == 0 then
+            -- never draw with a dictionary that lacks one of its pictures
+            Obt.Log('warn', 'textures/%s.png could not be loaded – drawing plain strips instead', tex)
+            return
+        end
+    end
+    txd = name
+    txdAt = GetGameTimer() + 500      -- a few frames between making a texture and drawing with it
+    Obt.Log('debug', 'smoke textures ready (%s)', name)
+end
+
+CreateThread(function()
+    Wait(CFG.textureDelay or 2000)
+    Draw.Prepare()
+end)
 
 -------------------------------------------------------------------------------
 -- The ribbon: one strip of quads through `n` points
@@ -76,7 +138,10 @@ end
 -- toward the camera but laid flat, its width along the given direction. A coil round a body is
 -- drawn this way – a band lying on the body like a bandage – because a camera-facing strip
 -- would turn edge-on, and tear, wherever the coil runs toward or away from the viewer.
-local function ribbon(pts, n, wid, alp, tex, col, wMul, aMul, flat)
+--
+-- `stride` = 2 (optional): only every second point is used, up to point `strideTo` (which is
+-- always kept, like the last point): half the triangles, for the lowest detail level.
+local function ribbon(pts, n, wid, alp, tex, col, wMul, aMul, flat, stride, strideTo)
     local t = textures()
     if not t then wMul, aMul = wMul * 0.55, aMul * 0.5 end   -- plain strips have hard edges: thinner, fainter
     local r, g, b = col[1], col[2], col[3]
@@ -86,7 +151,11 @@ local function ribbon(pts, n, wid, alp, tex, col, wMul, aMul, flat)
     local fFrom = flat and flat.from or n + 1
     local fx, fy, fz, fSigned = 0.0, 0.0, 0.0, false
     local inv = 1.0 / (n - 1)
+    stride = stride or 1
+    strideTo = strideTo or n
+    local prev = 1                            -- the point drawn before this one
     for i = 1, n do
+      if stride == 1 or i >= strideTo or (i - 1) % stride == 0 then
         local p = pts[i]
         local a, c = pts[i > 1 and i - 1 or 1], pts[i < n and i + 1 or n]
         local ux, uy, uz = c.x - a.x, c.y - a.y, c.z - a.z
@@ -141,7 +210,7 @@ local function ribbon(pts, n, wid, alp, tex, col, wMul, aMul, flat)
         local lx, ly, lz = p.x - sx * h, p.y - sy * h, p.z - sz * h
         local rx, ry, rz = p.x + sx * h, p.y + sy * h, p.z + sz * h
         if i > 1 then
-            local al = min(255, floor((alp[i - 1] + alp[i]) * 0.5 * aMul))
+            local al = min(255, floor((alp[prev] + alp[i]) * 0.5 * aMul))
             if al > 2 then
                 if tris + 2 > MAX_TRIS then return end
                 tris = tris + 2
@@ -160,7 +229,7 @@ local function ribbon(pts, n, wid, alp, tex, col, wMul, aMul, flat)
                 end
                 if t then
                     -- u runs across the strip, v along it
-                    local v0, v1 = (i - 2) * inv, (i - 1) * inv
+                    local v0, v1 = (prev - 1) * inv, (i - 1) * inv
                     DrawTexturedPoly(ax, ay, az, dx, dy, dz, ex, ey, ez, r, g, b, al,
                         t, tex, 0.0, v1, 1.0, 0.0, v0, 1.0, 1.0, v0, 1.0)
                     DrawTexturedPoly(bx, by, bz, ax, ay, az, ex, ey, ez, r, g, b, al,
@@ -172,6 +241,8 @@ local function ribbon(pts, n, wid, alp, tex, col, wMul, aMul, flat)
             end
         end
         plx, ply, plz, prx, pry, prz = lx, ly, lz, rx, ry, rz
+        prev = i
+      end
     end
 end
 
@@ -207,7 +278,7 @@ local COIL_STEP = 8      -- strip segments per turn of a coil
 function Draw.Tentacle(base, tip, timeSec, o)
     o = o or {}
     -- never hand the renderer a broken position (NaN, or a bone read from a ped that is gone)
-    if not (Obt.SaneV3(base) and Obt.SaneV3(tip)) then return end
+    if not ON or not (Obt.SaneV3(base) and Obt.SaneV3(tip)) then return end
     frame()
     local far = away(base)
     if far > SIGHT then return end
@@ -258,6 +329,8 @@ function Draw.Tentacle(base, tip, timeSec, o)
 
     local girth = wrap and (wrap.girth or r1) or r1
     local nArm = seg + 1
+    dLimb = dLimb + seg
+    if wrap then dCoil = dCoil + wseg end
     for i = 0, seg do
         local t = i / seg
         local p = bezier(base, tip, ctrl, t)
@@ -295,17 +368,22 @@ function Draw.Tentacle(base, tip, timeSec, o)
         flat.from, flat.x, flat.y, flat.z = nArm, axis.x / al, axis.y / al, axis.z / al
     end
 
-    -- up to three passes over the same curve: a wide violet edge, the frayed body, a dense spine
-    local near = far < (CFG.detailRange or 35.0)
+    -- Up to five strips over the same curve, as many as this frame's detail level allows:
+    -- a wide violet edge, the frayed body, a dense spine and thin winding strands.
+    local level = detail
+    if level > 1 and far >= (CFG.detailRange or 35.0) then level = 1 end   -- far away: edge and body only
+    local stride = level == 0 and 2 or 1
     local halo = CFG.halo
     for i = 1, n do WH[i] = W[i] * (i > nArm and 1.4 or 2.1) end   -- a closer edge round the coil
-    ribbon(P, n, WH, A, 'wisp', halo, 1.0, (halo[4] or 110) / 255, flat)
-    ribbon(P, n, W, A, 'smoke', col, 1.0, (col[4] or 235) / 255, flat)
-    if not near then return end
-    ribbon(P, n, W, A, 'wisp', col, 0.6, 0.85, flat)
+    -- (at level 0 the edge stops where the coil begins)
+    ribbon(P, level == 0 and nArm or n, WH, A, 'wisp', halo, 1.0, (halo[4] or 110) / 255, flat, stride, nArm)
+    ribbon(P, n, W, A, 'smoke', col, 1.0, (col[4] or 235) / 255, flat, stride, nArm)
+    if level < 2 then return end
+    if level >= 3 then ribbon(P, n, W, A, 'wisp', col, 0.6, 0.85, flat) end
 
     -- thin strands winding round the limb itself (not round the coil: that is busy enough)
     local strands = o.strands or CFG.strands or 2
+    if level == 2 and strands > 1 then strands = 1 end
     for s = 1, strands do
         local spin = (s % 2 == 1) and 2.4 or -1.9
         for i = 1, nArm do
@@ -328,10 +406,11 @@ end
 ---                     lean=vector3 (added at the top), halo=bool }
 function Draw.Wisp(base, timeSec, o)
     o = o or {}
-    if not Obt.SaneV3(base) then return end
+    if not ON or not Obt.SaneV3(base) then return end
     frame()
     if away(base) > SIGHT then return end
     local seg    = min(o.seg or 8, 40)
+    dWisp = dWisp + seg * (o.halo and 2 or 1)
     local height = o.height or 2.5
     local width  = o.width or 0.3
     local grow   = o.grow or 0.9
@@ -353,18 +432,19 @@ function Draw.Wisp(base, timeSec, o)
         A[i + 1] = 255.0 * (1.0 - fade * k)
     end
     local a = o.alpha or 0.8
-    if o.halo then
+    local stride = detail == 0 and 2 or 1     -- lowest detail: half the points and no edge
+    if o.halo and detail > 0 then
         local halo = CFG.halo
         ribbon(P, n, W, A, 'wisp', halo, 1.9, a * (halo[4] or 110) / 255)
     end
-    ribbon(P, n, W, A, o.tex or 'wisp', col, 1.0, a * (col[4] or 235) / 255)
+    ribbon(P, n, W, A, o.tex or 'wisp', col, 1.0, a * (col[4] or 235) / 255, nil, stride, n)
 end
 
 ---A handful of wisps rising from around `center` (ground smoke, the foot of the tentacles).
 ---@param o table|nil { count=5, radius=0.8, height=1.4, width=0.25, alpha=0.6, phase }
 function Draw.Wisps(center, timeSec, o)
     o = o or {}
-    if not Obt.SaneV3(center) then return end
+    if not ON or not Obt.SaneV3(center) then return end
     local count = min(o.count or 5, 40)
     local radius = o.radius or 0.8
     for i = 1, count do
@@ -385,9 +465,10 @@ end
 ---At alpha 1.0 nothing shows through its middle. Two triangles, whatever its size.
 ---@param alpha number 0..1
 function Draw.Puff(center, width, height, alpha, col)
-    if not Obt.SaneV3(center) or alpha <= 0.004 then return end
+    if not ON or not Obt.SaneV3(center) or alpha <= 0.004 then return end
     frame()
     if away(center) > SIGHT + width then return end
+    dPuff = dPuff + 1
     local t = textures()
     if not t then return end                -- no texture: the columns of smoke still stand
     if tris + 2 > MAX_TRIS then return end
@@ -508,12 +589,26 @@ function Draw.Text3D(p, text, scale)
     EndTextCommandDisplayText(x, y)
 end
 
----Debug: smoke triangles drawn in the last full frame, the cap, whether the textures were
----made, and how many pools of pitch are down.
-function Draw.Stats()
+---Debug: smoke triangles drawn in the last full frame, the cap, the detail level, the most
+---triangles in any one frame so far, whether the textures are in use, and the pools of pitch.
+---@param reset boolean|nil true = start counting the peak afresh
+function Draw.Stats(reset)
     -- nothing drawn for a while: the counter is stale, report zero
     local idle = GetFrameCount() - cam.frame > 2
-    return { tris = idle and 0 or max(tris, lastTris), max = MAX_TRIS, textured = txd and true or false, pools = #pools }
+    local peak = max(peakTris, tris)
+    if reset then peakTris = 0 end
+    return { tris = idle and 0 or max(tris, lastTris), max = MAX_TRIS, detail = detail, peak = peak, on = ON,
+             textured = (textures() and true) or false, pools = #pools }
+end
+
+---Change the smoke settings while the game runs (the /obt_smoke command; nothing is saved).
+---@param o table { ribbons = bool, textured = bool, maxTriangles = number, detail = 0..3 }
+function Draw.Tune(o)
+    if o.ribbons ~= nil then ON = o.ribbons == true end
+    if o.textured ~= nil then TEXTURED = o.textured == true end
+    if o.maxTriangles then MAX_TRIS = floor(Obt.Num(o.maxTriangles, 0, 6000, MAX_TRIS)) end
+    if o.detail then TOP = floor(Obt.Num(o.detail, 0, 3, TOP)) end
+    return Draw.Stats()
 end
 
 ---Bone world position for a ped (boneId = SKEL_* id).

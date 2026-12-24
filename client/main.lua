@@ -180,6 +180,29 @@ end
 -------------------------------------------------------------------------------
 -- Always-available emergency stop
 -------------------------------------------------------------------------------
+-- /obt_smoke: look at, or change, how the smoke is drawn – for this player, until they leave.
+-- It exists to answer one question quickly: "does the game still crash without the smoke?"
+--   /obt_smoke            show the numbers
+--   /obt_smoke off | on   draw no smoke at all / draw it again
+--   /obt_smoke plain      plain strips, none of our own textures     (textured = back)
+--   /obt_smoke 400        at most 400 triangles of smoke per frame
+--   /obt_smoke detail 1   never more than detail level 1 (0..3)
+RegisterCommand('obt_smoke', function(_, args)
+    local a, b = tostring(args[1] or ''):lower(), args[2]
+    local set = {}
+    if a == 'off' then set.ribbons = false
+    elseif a == 'on' then set.ribbons = true
+    elseif a == 'plain' then set.textured = false
+    elseif a == 'textured' then set.textured = true
+    elseif a == 'detail' and tonumber(b) then set.detail = tonumber(b)
+    elseif tonumber(a) then set.maxTriangles = tonumber(a) end
+    local st = Draw.Tune(set)
+    local msg = ('Smoke %s · up to %d triangles a frame (peak so far %d) · detail %d · %s'):format(
+        st.on and 'on' or 'OFF', st.max, st.peak, st.detail, st.textured and 'textured' or 'plain strips')
+    UI.Toast(msg, 'info')
+    Obt.Log('info', msg)
+end, false)
+
 RegisterCommand('obt_stop', function()
     Runner.StopAll('command')
     Act.ReleaseAll()

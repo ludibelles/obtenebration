@@ -79,6 +79,7 @@ Pressing a power that is already active turns it off.
 |---|---|---|
 | `/obt` | everyone | Toggles the wheel. |
 | `/obt_stop` | everyone | Emergency stop: ends all powers and resets every screen effect, camera, modifier and hold. |
+| `/obt_smoke [off \| on \| plain \| textured \| <number> \| detail <0-3>]` | everyone | Shows or changes how the smoke is drawn for you, until you leave: off or on, plain strips or textured, the triangle budget per frame, the highest detail level. Made for crash testing; see *If the game crashes*. |
 | `/obt_all` | dev | Self-test: fires every power in turn with automatic targets. It checks each power's effect, then checks its cleanup (alpha, camera, freeze, invincibility, visibility, fade, particles, entities), and prints PASS/FAIL to chat, F8 and an on-screen panel. It spawns a test dummy if there isn't one. |
 | `/obt_tp [clear]` | dev | Spawns a stand-still test dummy 5 m ahead (1000 HP, HP label overhead, max 3). `clear` removes them. |
 | `/obt_fx [slot \| asset effect [once]]` | dev | Plays every particle candidate 3 m ahead and reports OK/FAIL for each (the optional streamed ones report SKIP when no resource streams them). Pass a slot name (`wisp`, `cloud`, ...) to test one slot, or an asset and effect pair to test any particle. |
@@ -106,7 +107,7 @@ Everything is in `config.lua` and commented. The main switches:
 * `Config.FX`: particle candidate chains per slot, and `streamed` (whether to use the arcane particles of `werewolf-spellcraft` when that resource is running). `Config.Sounds`: game sound names.
 * `Config.Dots`: how many dots of `Obtenebration` and `Fortitude` everyone has unless your server says otherwise (default 5 and 5, at most `max`). See *Dots* below.
 * `Config.Peds`: which peds the powers may seize, throw, drag or frighten. `animals` (default **false**), `inVehicles` (default **false**), `scripted` (default true; peds other resources created).
-* `Config.Draw`: the smoke. `smoke` and `halo` are its colours (body and violet edge), `thickness` and `strands` shape every tentacle, `pools` turns the pools of pitch on or off. `maxTriangles`, `sight` and `detailRange` cap the cost (beyond `detailRange` metres a tentacle is drawn without its fine strands).
+* `Config.Draw`: the smoke. `smoke` and `halo` are its colours (body and violet edge), `thickness` and `strands` shape every tentacle, `pools` turns the pools of pitch on or off. `maxTriangles` (default **900**) is how many triangles of smoke all powers together may draw in one frame; the renderer keeps inside it by dropping fine detail first (`detail` sets the highest level it ever uses, 3 to 0). `ribbons = false` draws no smoke at all, `textured = false` draws plain strips without our own textures, `textureDelay` is how long after the resource starts the textures are made. `sight` and `detailRange` limit distance (beyond `detailRange` metres a tentacle is drawn without its fine strands).
 * `Config.Powers.ArmsOfAbyss`: `tentacles` (how many), `length`, `thickness`, `spread`, `reach`; `wrapChance` and `cocoonChance` set how often an arm coils round its victim or winds round all of them; `coilTurns` and `cocoonTurns` set how tightly.
 * `Config.Powers.BlackMetamorphosis`: `tentacles`, `tentacleLength`, `tentacleThickness`.
 * `Config.Powers.ShroudOfNight`: `radius`, `darkness` (1.0 = complete), `outsideOpacity` (1.0 = nobody sees in), `casterOpacity` (0.14 = a faint ghost; 0 = the caster sees only the ring), `casterSees`, `prompt`.
@@ -177,7 +178,7 @@ client/core/                       ui · sfx · screen · fx · draw · mods · 
 client/powers/*.lua                one file per power (6 + 4 combination disciplines)
 client/main.lua, client/dev.lua    wheel, hotbar, HUD state, exports · dev commands
 ui/                                NUI (HTML/CSS/JS), local fonts (SIL OFL), synthesized sounds
-textures/                          smoke.png, wisp.png – the two smoke textures (made by tools/make_textures.py)
+textures/                          smoke.png, wisp.png, puff.png – the smoke textures (made by tools/make_textures.py)
 ```
 
 * **Server owns:** active powers, cooldowns, blood, expiry (`obt:forceStop`), `playerDropped` cleanup, and relaying visuals. It validates all client data:
@@ -231,18 +232,41 @@ Per power, beyond the shared path:
 * **Which peds are touched.** By default animals and peds sitting in vehicles are left alone (`Config.Peds`). Pinning an animal or freezing a ped half out of a car door were the likeliest sources of the "ped issues", and animals have no skeleton for the writhing animation or the coil.
 * **A pinned ped is never thrown.** A blast or lash that hits a pinned ped lets it go first. A ragdoll or a push is only applied to a ped that is on foot, alive and loose.
 * **Target highlight never touches the ped.** Locking onto someone shows a bobbing chevron above them, two counter-rotating rings and a faint column at their feet (all `DrawMarker`), plus a "locked" crosshair in the NUI. Entity draw-outline natives are deliberately not used on peds or players: they proved unstable and crashed servers.
+* **A cautious smoke budget.** After the crash dump of 24 December the default went from 4,000 to 900 triangles a frame, and the renderer lowers its detail by itself to stay inside it. The busiest scenes lose their finest strands; that is the working effect chosen over the fuller look. Raise `Config.Draw.maxTriangles` if your server proves stable with more.
 * **Hotbar keys 1-9** override weapon-slot keys by default. NUI sounds are synthesized with WebAudio, and game sounds use verified native sound names. Fonts are bundled locally (Cinzel, Inter; SIL OFL, licences in `ui/fonts/`).
 
 ---
 
 ## If the game crashes
 
-I could not reproduce a crash outside the game, so nothing here names a single proven cause. Version 2.2.0 removes every risky spot found by reading the code (listed in `AUDIT.md`, section 7) and adds two ways to catch whatever is left:
+### What the crash dump of 24 December showed
+
+* The game crashed **half a second after an Arms of the Abyss cast that seized someone straight away**. The log shows this resource's first three particle effects of that cast, then the crash 516 ms later.
+* The crash was **not inside a script call**. The game's main loop called one of its own objects and found that object's memory overwritten. What had been written there reads as two decimal numbers in the range of map coordinates. That pattern is memory corruption: something wrote positions beyond the space it owned.
+* The dump does not include the memory around that object or the game's own code, so it **cannot name what did the writing**. The crash address (`GTA5_b3889.exe+4E44F4`) matches no public report I could find.
+* The log does not say which version was running or whether the crashed player was the caster or a bystander. 2.2.0 had been merged a few hours before, so it was most likely 2.2.0.
+
+The leading suspect is the amount of smoke. Every triangle of smoke is one request to the game, and the game keeps what all scripts ask it to draw in a store of fixed size. Version 2.1.0 asked for about 700 triangles a frame, 2.2.0 for 940 to 2,740 with six arms, and other resources that draw (for example `werewolf-spellcraft`'s pillars and beams) use the same store. It is by far the largest stream of positions this resource sends to the game, and it starts at the moment of the cast. This is a suspicion, not a proof. No limit is published for GTA V; FiveM's own code for Red Dead Redemption 2, a sister engine, accepts at most 1,024 such requests a frame.
+
+### What 2.2.1 changes
+
+* **A budget of 900 triangles a frame** for all smoke together (`Config.Draw.maxTriangles`, was 4,000). The renderer chooses a detail level every frame so that a busy scene loses its dense spine and winding strands first, then half its points. Whole tentacles are cut only if even that does not fit. Six idle arms now draw about 600 triangles, six arms all cocooning victims about 770.
+* **The smoke textures are made two seconds after the resource starts**, not at the first cast, and are not used until half a second after that. A texture that fails to load now means plain strips instead of drawing with an incomplete set.
+* **`/obt_smoke`** changes the smoke for one player while the game runs (see the test below).
+* **Breadcrumbs.** With `Config.DevMode = true`, every power start, power stop and remote power is printed as a `TRACE` line even when `/obt_trace` is off, so the next crash log names the power without preparation.
+
+### The test, if it still crashes
+
+1. Cast Arms of the Abyss next to a `/obt_tp` dummy a few times. If the crash is gone, the budget was the fix.
+2. If it crashes: rejoin, type **`/obt_smoke off`**, cast again. Tentacles are invisible now; particles, pools, sounds and the grab still happen.
+   * No crash with the smoke off: the drawing is the cause. Use `/obt_smoke 400` or `/obt_smoke detail 1` to find a level that holds, then put it in `config.lua` (`maxTriangles`, `detail`). `/obt_smoke plain` separates the textures from the triangles.
+   * Still a crash with the smoke off: it is not the drawing. Try `Config.FX.streamed = false` (no arcane particles from the other resource), and cast once with nobody in reach (no grab).
+3. Send me the new crash zip. With 2.2.1 its log says which power ran; the more of the steps above you have tried, the fewer suspects remain.
+
+### The two logs
 
 1. **`obt_drops.log`** (server, automatic). When a player drops while a power is up or within 30 s of casting, one line is written to the server console and to `obt_drops.log` in this resource's folder: the drop reason FiveM reports (for a crash it contains the crash signature), the powers that were active, and the last dozen things that player's client asked for.
 2. **`/obt_trace`** (client). Turn it on before testing, or set `Config.Dev.trace = true`. Every power start and stop, every hold, and every action on a ped (with its model and type) is printed to F8. FiveM writes the same lines to `CitizenFX.log` in `%localappdata%\FiveM\FiveM.app\logs`, so after a crash the last `TRACE` lines say what this resource was doing.
-
-If it still crashes, the line from `obt_drops.log` and the last twenty `TRACE` lines are enough to find it. It also helps to know which power was up and whether the crash hit the caster, a victim or a bystander.
 
 ---
 
@@ -250,7 +274,7 @@ If it still crashes, the line from `obt_drops.log` and the last twenty `TRACE` l
 
 These were checked statically but can only be confirmed in GTA:
 
-* **The smoke itself:** tentacles, wisps and the Shroud are drawn with `DrawTexturedPoly` and two textures made at run time from `textures/*.png`. If the textures fail to load, plain dark strips are drawn instead (thinner and flatter, but still continuous). How dense the smoke reads against a bright sky or at night needs a look in game: tune `Config.Draw.smoke`, `halo` and `thickness`.
+* **The smoke itself:** tentacles, wisps and the Shroud are drawn with `DrawTexturedPoly` and three textures made from `textures/*.png` two seconds after the resource starts. Until they exist, and if they fail to load, plain dark strips are drawn instead (thinner and flatter, but still continuous). How dense the smoke reads against a bright sky or at night needs a look in game: tune `Config.Draw.smoke`, `halo` and `thickness`.
 * **Pools of pitch** use the game's splash decals tinted black (`AddDecal`). Some surfaces don't take decals; nothing breaks if one doesn't show.
 * **Complete darkness** is a black NUI layer. It covers the game and the minimap but not this resource's own HUD. Whether a blinded player can still be guided by game audio is up to GTA.
 * **Streamed arcane particles:** their names and scales were read from the `werewolf-spellcraft` source, not seen in game. They keep their own violet colour (they can't be tinted).
@@ -260,7 +284,7 @@ These were checked statically but can only be confirmed in GTA:
 * **NPC ownership migration:** an NPC that changes network owner during a grab is released through the server or by the 4-second sweep, so it can stay pinned a few seconds longer than the grab lasted.
 * **The solid Shroud:** it is built from see-through layers, so "solid" depends on how the game blends them. If people inside can still be made out from some angle, raise `radius` slightly or tell me the angle. From directly above (a helicopter) the discs are thinnest.
 * **Coils:** they are placed from the victim's pelvis, neck and calf bones with a fixed radius, so on a very large or crouching ped a coil can clip the body or stand off it. An arm that points almost straight at your camera is drawn end-on and can look ragged.
-* **Triangle count:** six idle arms draw about 940 triangles; six arms all cocooning victims about 2,740; a Shroud seen from outside about 700. The cap is `Config.Draw.maxTriangles` (4,000); `/obt_debug` shows the live count.
+* **Triangle count and the game's limit:** the budget is `Config.Draw.maxTriangles` (900). At full detail six idle arms would draw about 940 triangles and six cocooning arms about 2,740; inside the budget they draw about 600 and 770. How many the game really tolerates is not published, and other drawing resources share the same room, so 900 is a cautious guess: lower it if crashes continue, raise it if you want the full look and it proves stable. `/obt_debug` and `/obt_smoke` show the live count, the peak and the detail level.
 * **Shroud of Absence:** relies on `SetEntityLocallyInvisible` every frame for entities inside. Vehicles with occupants hide their occupants too, but attached props of other resources may still render.
 * **Feel of the modifier natives** (`SetPlayerMeleeWeaponDamageModifier`, `SetPlayerWeaponDefenseModifier`, `SetPedMoveRateOverride`, `SetRunSprintMultiplierForPlayer`): names and argument counts are verified, but how much faster, stronger or tougher you feel needs tuning in game. `GetPlayerMaxArmour` is used for the armour fill; if it reports 0, 100 is used.
 

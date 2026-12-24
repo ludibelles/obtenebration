@@ -62,7 +62,9 @@ Open the wheel with **F6**, click the power, and confirm a target with **E** whe
 * **NPCs after a grab:** let Arms hold a street NPC until the power ends. The NPC walks or runs off and reacts to gunfire again.
 * **Tracing:** `/obt_trace`, cast Arms next to the dummy, press F8. You see `TRACE power start ArmsOfAbyss`, `TRACE act grab on ped …`, `TRACE hold start …` and, on release, `TRACE hold end`.
 * **`/obt_fx`:** every slot should show at least one OK. If a whole slot fails, that effect is drawn as wisps of smoke instead (still visible). Report which slot failed.
-* **`/obt_debug`:** with no powers active, everything should read 0 or none, `Cam -1`, `TC idx -1`, `alpha 255`, `frozen false`, `invincible false`. With Arms of the Abyss up, the *Smoke* line should read about 900 to 1,500 triangles and `textured`. If it says `plain strips`, the textures in `textures/` did not load.
+* **`/obt_debug`:** with no powers active, everything should read 0 or none, `Cam -1`, `TC idx -1`, `alpha 255`, `frozen false`, `invincible false`. With Arms of the Abyss up, the *Smoke* line should read about 500 to 900 triangles, never more than 900, `detail 2` (lower while arms hold someone) and `textured`. If it says `plain strips` more than three seconds after the resource started, the textures in `textures/` did not load.
+* **`/obt_smoke`:** with Arms up, `/obt_smoke off` makes the arms vanish while the dummy stays held; `/obt_smoke on` brings them back. `/obt_smoke plain` gives thin hard-edged strips, `/obt_smoke textured` the soft smoke. `/obt_smoke 300` visibly thins the arms (fewer strands, coarser curves) but all six stay; `/obt_smoke 900` restores them. Without arguments it prints the budget, the peak and the detail level.
+* **Breadcrumbs:** with `Config.DevMode = true` and tracing off, cast any power and press F8: `TRACE power start …` and `TRACE power stop …` are there.
 
 ## 4. Tuning hints
 
@@ -71,7 +73,8 @@ Open the wheel with **F6**, click the power, and confirm a target with **E** whe
 * More, fewer, longer or thicker arms → `Config.Powers.ArmsOfAbyss` (`tentacles`, `length`, `thickness`, `spread`) and `Config.Powers.BlackMetamorphosis` (`tentacles`, `tentacleLength`, `tentacleThickness`).
 * Victims covered more often or more fully → `cocoonChance`, `wrapChance`, `cocoonTurns`, `coilTurns` in `Config.Powers.ArmsOfAbyss`.
 * The caster's view of the Shroud too faint or too heavy → `Config.Powers.ShroudOfNight.casterOpacity`.
-* Frame rate dips with many casters → lower `Config.Draw.maxTriangles`, or set `strands = 0`.
+* Frame rate dips with many casters, or a client crashes while smoke is on screen → lower `Config.Draw.maxTriangles` (900) or `Config.Draw.detail` (3); try values in game with `/obt_smoke`.
+* Smoke looks too sparse and the server is stable → raise `Config.Draw.maxTriangles` (the full look of six cocooning arms wants about 2,800).
 * The Shroud should let outsiders see in a little → lower `Config.Powers.ShroudOfNight.outsideOpacity` from 1.0.
 * Armor of the Abyss too strong or too weak → `Config.Dots` (the default dots) and `reductionPerDot`.
 * Don't want the werewolf resource's particles → `Config.FX.streamed = false`.
