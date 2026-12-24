@@ -44,12 +44,36 @@ local function isDummy(ped)
     return NetworkGetEntityIsNetworked(ped) and Entity(ped).state.obtDummy == true
 end
 
+-- Vehicles the arms do not reach into: boats (14) and trains (21), and anything that is off the
+-- ground. Someone pulled out of those ends up where they cannot stand.
+local NO_SEIZE_CLASS = { [14] = true, [21] = true }
+
+-- May someone be taken out of the vehicle they sit in? Not from a boat or a train, not in mid-air.
+local function seizableSeat(ped)
+    local veh = GetVehiclePedIsIn(ped, false)
+    if not veh or veh == 0 then return true end        -- still getting in or out: as good as on foot
+    return not NO_SEIZE_CLASS[GetVehicleClass(veh)] and not IsEntityInAir(veh)
+end
+
+---Does Arms of the Abyss catch vehicles (Config.Powers.ArmsOfAbyss.vehicles)?
+function Act.SeizesVehicles()
+    return Obt.PowerCfg('ArmsOfAbyss').vehicles ~= false
+end
+
 ---May a power touch this ped? Dead peds, and whatever Config.Peds rules out, are left alone.
-function Act.Eligible(ped)
+---@param fromVehicle boolean|nil true = someone sitting in a vehicle that stands on the ground may be
+---                                taken as well, whatever Config.Peds.inVehicles says (the grab of Arms of the Abyss)
+function Act.Eligible(ped, fromVehicle)
     if not ped or ped == 0 or not DoesEntityExist(ped) or not IsEntityAPed(ped) then return false end
     if IsPedDeadOrDying(ped, true) then return false end
     local rule = Config.Peds or {}
-    if rule.inVehicles == false and IsPedInAnyVehicle(ped, true) then return false end
+    if IsPedInAnyVehicle(ped, true) then
+        if fromVehicle then
+            if not seizableSeat(ped) then return false end
+        elseif rule.inVehicles == false then
+            return false
+        end
+    end
     if IsPedAPlayer(ped) then return true end
     if rule.animals == false and not IsPedHuman(ped) then return false end
     if rule.scripted == false and IsEntityAMissionEntity(ped) and not isDummy(ped) then return false end
@@ -114,7 +138,7 @@ local GUARDED = { grab = true, blast = true, pull = true, flee = true, terror = 
 
 function Act.Apply(ent, action, params)
     if not ent or ent == 0 or not DoesEntityExist(ent) then return end
-    if GUARDED[action] and not Act.Eligible(ent) then return end
+    if GUARDED[action] and not Act.Eligible(ent, action == 'grab' and Act.SeizesVehicles()) then return end
     params = params or {}
     if Act.IsLocal(ent) then
         Act.Exec(ent, action, params, mySid())
@@ -176,8 +200,8 @@ local function endHold(key, why)
     end
 end
 
--- Controls a pinned player may not use: sprint, jump, attack, aim, move, cover, melee, weapon wheel.
-local HELD_CONTROLS = { 21, 22, 24, 25, 30, 31, 44, 140, 141, 142, 143, 257, 263 }
+-- Controls a pinned player may not use: sprint, jump, enter a vehicle, attack, aim, move, cover, melee.
+local HELD_CONTROLS = { 21, 22, 23, 24, 25, 30, 31, 44, 140, 141, 142, 143, 257, 263 }
 
 -- Only a player who is held THEMSELVES needs this every frame (their controls have to be
 -- switched off again each frame). Holds on NPCs are looked at five times a second: enough for
@@ -234,8 +258,46 @@ local function ensureHoldThread()
     end)
 end
 
+-- A place to stand beside `veh`: `side` is -1 (its left) or 1 (its right), `half` half its width,
+-- `along` how far forward of its middle. nil when that place is a drop, or behind a wall.
+local function standBeside(veh, side, half, along, from)
+    local c = GetOffsetFromEntityInWorldCoords(veh, side * (half + 0.7), along, 0.0)
+    local spot = groundAt(c)
+    if not Obt.SaneV3(spot) or math.abs(spot.z - c.z) > 2.5 then return nil end
+    -- world geometry only (1); the vehicle itself is not in the way
+    local probe = StartExpensiveSynchronousShapeTestLosProbe(from.x, from.y, from.z + 0.3, spot.x, spot.y, spot.z + 0.9, 1, veh, 7)
+    local _, hit = GetShapeTestResult(probe)
+    if hit == 1 or hit == true then return nil end
+    return spot
+end
+
+-- Someone is seized while sitting in a vehicle: the arms catch the vehicle too. It is stopped
+-- where it is (by the machine that moves it), and a place is found for the victim to stand:
+-- beside the vehicle, on the side they sat on if there is room, else on the other.
+-- Returns that place; nil when the ped is on foot or there is no room on either side.
+local function catchVehicle(ped)
+    if not IsPedInAnyVehicle(ped, false) then return nil end
+    local veh = GetVehiclePedIsIn(ped, false)
+    if not veh or veh == 0 or not DoesEntityExist(veh) then return nil end
+    local model = GetEntityModel(veh)
+    Obt.Trace('hold: %s is taken out of vehicle model %d', describe(ped), model)
+    if not NetworkGetEntityIsNetworked(veh) or NetworkHasControlOfEntity(veh) then
+        SetVehicleForwardSpeed(veh, 0.0)
+        -- its driver is the one being taken: the engine dies with the grab (it starts again
+        -- normally when somebody drives it)
+        if GetPedInVehicleSeat(veh, -1) == ped then SetVehicleEngineOn(veh, false, true, false) end
+    end
+    local pos = GetEntityCoords(ped)
+    local seat = GetOffsetFromEntityGivenWorldCoords(veh, pos.x, pos.y, pos.z)
+    local lo, hi = GetModelDimensions(model)
+    local half = 1.0
+    if type(lo) == 'vector3' and type(hi) == 'vector3' then half = Obt.Num(math.max(hi.x, -lo.x), 0.3, 3.0, 1.0) end
+    local side = seat.x < 0.0 and -1.0 or 1.0
+    return standBeside(veh, side, half, seat.y, pos) or standBeside(veh, -side, half, seat.y, pos)
+end
+
 local function startHold(ped, p, fromSid)
-    if type(p.tag) ~= 'string' or not Act.Eligible(ped) then return end
+    if type(p.tag) ~= 'string' or not Act.Eligible(ped, Act.SeizesVehicles()) then return end
     local key = tostring(ped) .. ':' .. p.tag
     local isSelf = (ped == PlayerPedId())
     local h = holds[key] or {}
@@ -251,9 +313,13 @@ local function startHold(ped, p, fromSid)
     Act.Watch()
     Obt.Trace('hold start %s', describe(ped))
     h.anim = ANIM.writhe
+    -- in a vehicle: it is stopped, and the victim is set down beside it (no room there: they
+    -- stay where the seat was)
+    local beside = catchVehicle(ped)
     -- ClearPedTasksImmediately also takes a ped out of a vehicle seat and out of a ragdoll,
     -- so the ped is on its feet and idle before it is pinned
     ClearPedTasksImmediately(ped)
+    if beside then SetEntityCoords(ped, beside.x, beside.y, beside.z, false, false, false, false) end
     FreezeEntityPosition(ped, true)
     if isSelf then
         UI.Toast('Arms of shadow have you! Mash [SPACE] to break free.', 'error')
@@ -524,7 +590,8 @@ end)
 ---Living peds within `radius` of `center` that a power may touch (see Act.Eligible). The local
 ---player and power-spawned entities are excluded.
 ---@param includePlayers boolean include other players' peds (default true)
-function Act.PedsNear(center, radius, includePlayers)
+---@param fromVehicle boolean|nil true = people sitting in vehicles count too (see Act.Eligible)
+function Act.PedsNear(center, radius, includePlayers, fromVehicle)
     local out, me = {}, PlayerPedId()
     local pool = GetGamePool('CPed')
     local cx, cy, cz, r2 = center.x, center.y, center.z, radius * radius
@@ -535,7 +602,7 @@ function Act.PedsNear(center, radius, includePlayers)
             -- are only asked about the few that are close enough.
             local c = GetEntityCoords(ped)
             local dx, dy, dz = c.x - cx, c.y - cy, c.z - cz
-            if dx * dx + dy * dy + dz * dz <= r2 and not Targeting.ignore[ped] and Act.Eligible(ped)
+            if dx * dx + dy * dy + dz * dz <= r2 and not Targeting.ignore[ped] and Act.Eligible(ped, fromVehicle)
                and (includePlayers ~= false or not IsPedAPlayer(ped)) then
                 out[#out + 1] = ped
             end

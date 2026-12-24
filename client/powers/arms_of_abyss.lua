@@ -97,7 +97,7 @@ end
 
 RegisterPower({
     id = 'ArmsOfAbyss', label = 'Arms of the Abyss', dots = 3, icon = 'tentacles',
-    description = 'Tentacles of shadow erupt in front of you and seize anyone in reach. Press X to let go.',
+    description = 'Tentacles of shadow erupt in front of you and seize anyone in reach, dragging drivers out of their cars. Press X to let go.',
     targeting = 'none',
 
     onStart = function(ctx)
@@ -116,7 +116,8 @@ RegisterPower({
         ctx:on(function() Draw.Unpool(pool) end)
         Screen.Shake('SMALL_EXPLOSION_SHAKE', 0.25)
         ctx:relay('start', { a = Obt.T3(anchor), n = cfg.tentacles, l = cfg.length, g = cfg.thickness, s = cfg.spread })
-        ctx:hint({ '[X] Release all grabbed', ('%d arms seize anyone within %d m'):format(cfg.tentacles, math.floor(cfg.reach)) })
+        ctx:hint({ '[X] Release all grabbed', ('%d arms seize anyone within %d m%s'):format(cfg.tentacles, math.floor(cfg.reach),
+            cfg.vehicles ~= false and ', in vehicles too' or '') })
         ctx:on(function()
             for i in pairs(ctx.store.grabs) do release(ctx, i, 'stop') end
         end)
@@ -149,7 +150,8 @@ RegisterPower({
             st.nextSeek = now + 300
             local taken = {}
             for _, g in pairs(st.grabs) do taken[g.ped] = true end
-            for _, victim in ipairs(Act.PedsNear(st.anchor, cfg.reach, true)) do
+            -- (people in passing vehicles too, unless the config says otherwise: the arms catch cars)
+            for _, victim in ipairs(Act.PedsNear(st.anchor, cfg.reach, true, cfg.vehicles ~= false)) do
                 if not taken[victim] and (st.cool[victim] or 0) < now then
                     local free
                     for i = 1, cfg.tentacles do if not st.grabs[i] then free = i break end end
@@ -161,7 +163,8 @@ RegisterPower({
                     st.grabs[free] = { ped = victim, tag = tag, untilMs = now + cfg.grabSeconds * 1000, style = style }
                     taken[victim] = true
                     ctx:act(victim, 'grab', { dur = cfg.grabSeconds, dps = cfg.dps, tag = tag, taps = cfg.struggleTaps })
-                    ctx:burst('hit', targetPoint(victim), 0.8, 'lash')
+                    -- a bigger blow where an arm strikes a vehicle
+                    ctx:burst('hit', targetPoint(victim), IsPedInAnyVehicle(victim, false) and 1.5 or 0.8, 'lash')
                     st.grabbedEver = true
                     relayTargets(ctx)
                 end
