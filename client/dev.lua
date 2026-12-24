@@ -65,6 +65,27 @@ local function prepDummy(d, at)
     SetEntityHealth(d, cfg.dummyHealth)
 end
 
+-- HP label above each dummy: a thread only while a dummy stands
+local labels = false
+local function ensureLabels()
+    if labels then return end
+    labels = true
+    CreateThread(function()
+        while true do
+            local list = aliveDummies()
+            if #list == 0 then break end
+            for _, d in ipairs(list) do
+                local p = GetEntityCoords(d) + vector3(0.0, 0.0, 1.15)
+                local hp = GetEntityHealth(d)
+                Draw.Text3D(p, ('~p~TEST DUMMY~s~  HP %d%s'):format(hp,
+                    IsEntityPositionFrozen(d) and '  ~r~[held]' or ''), 0.32)
+            end
+            Wait(0)
+        end
+        labels = false
+    end)
+end
+
 local function spawnDummy()
     local cfg = Config.Dev
     local alive = aliveDummies()
@@ -79,7 +100,7 @@ local function spawnDummy()
     end
     RequestModel(h)
     local t = GetGameTimer() + 3000
-    while not HasModelLoaded(h) and GetGameTimer() < t do Wait(0) end
+    while not HasModelLoaded(h) and GetGameTimer() < t do Wait(50) end
     if not HasModelLoaded(h) then
         UI.Toast('Dummy model failed to load.', 'error')
         return nil
@@ -99,26 +120,9 @@ local function spawnDummy()
     if NetworkGetEntityIsNetworked(d) then Entity(d).state:set('obtDummy', true, true) end
     prepDummy(d, nil)
     dummies[#dummies + 1] = d
+    ensureLabels()
     return d
 end
-
--- HP label above each dummy
-CreateThread(function()
-    while true do
-        local list = aliveDummies()
-        if #list == 0 then
-            Wait(500)
-        else
-            for _, d in ipairs(list) do
-                local p = GetEntityCoords(d) + vector3(0.0, 0.0, 1.15)
-                local hp = GetEntityHealth(d)
-                Draw.Text3D(p, ('~p~TEST DUMMY~s~  HP %d%s'):format(hp,
-                    IsEntityPositionFrozen(d) and '  ~r~[held]' or ''), 0.32)
-            end
-            Wait(0)
-        end
-    end
-end)
 
 RegisterCommand('obt_tp', function(_, args)
     if not canDev() then return end
@@ -340,11 +344,9 @@ RegisterCommand('obt_debug', function()
             local ds = Draw.Stats()
             if not ds.on then
                 lines[#lines + 1] = ('Smoke: OFF · pools %d'):format(ds.pools)
-            elseif ds.mode == 'particles' then
-                lines[#lines + 1] = ('Smoke: game particles · %d / %d emitters · pools %d'):format(ds.emitters, ds.maxEmitters, ds.pools)
             else
-                lines[#lines + 1] = ('Smoke: ribbons · %d / %d triangles (peak %d) · detail %d · %s · pools %d'):format(ds.tris, ds.max,
-                    ds.peak, ds.detail, ds.textured and 'textured' or 'plain strips', ds.pools)
+                lines[#lines + 1] = ('Smoke: %d / %d triangles (peak %d) · detail %d · %d off screen · %s · pools %d'):format(
+                    ds.tris, ds.max, ds.peak, ds.detail, ds.hidden, ds.textured and 'textured' or 'plain strips', ds.pools)
             end
             lines[#lines + 1] = ('Holds %d · Remote visuals %d · Dummies %d · Peds %d · Vehicles %d'):format(
                 Act.HoldCount(), Remote.Count(), #aliveDummies(), countPool('CPed'), countPool('CVehicle'))

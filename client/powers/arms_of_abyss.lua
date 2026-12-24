@@ -12,6 +12,7 @@
 
 local function sid() return GetPlayerServerId(PlayerId()) end
 
+-- Where the arms rise from: a ring round the anchor. Worked out once per cast, not every frame.
 local function bases(anchor, n, spread)
     local out = {}
     for i = 1, n do
@@ -26,47 +27,51 @@ local function idleTip(base, i, t, length)
         length * (0.85 + math.sin(t * 1.4 + i) * 0.12))
 end
 
+local CFG = Obt.PowerCfg('ArmsOfAbyss')
+-- The settings handed to the renderer, refilled for each arm (no new table per arm per frame).
+local GRAB = { seg = 20, sway = 0.12, lift = 0.6 }
+local IDLE = { seg = 14, sway = 0.4, lift = 0.15 }
+local FOOT = { height = 1.3, width = 0.3, alpha = 0.5 }
+
 -- How an arm holds its victim. 0 = at the chest, 1 = coiled round the torso, 2 = wound from the
 -- knees to the neck. Returns where the arm ends and, for 1 and 2, the body it winds round.
-local function grip(ped, style, girth)
+-- g = { ped, style }; the description of the coil is kept on g and refilled each frame.
+local function grip(g, girth)
+    local ped, style = g.ped, g.style
     local chest = GetPedBoneCoords(ped, Bones.spine, 0.0, 0.0, 0.0)
-    local cfg = Obt.PowerCfg('ArmsOfAbyss')
-    if style == 1 then
-        return chest, {
-            foot = GetPedBoneCoords(ped, Bones.pelvis, 0.0, 0.0, 0.0),
-            top = GetPedBoneCoords(ped, Bones.neck, 0.0, 0.0, 0.0),
-            radius = 0.30, turns = Obt.Num(cfg.coilTurns, 1.0, 5.0, 2.5), girth = 0.10 * girth,
-        }
-    elseif style == 2 then
-        local knees = (GetPedBoneCoords(ped, Bones.lCalf, 0.0, 0.0, 0.0) + GetPedBoneCoords(ped, Bones.rCalf, 0.0, 0.0, 0.0)) * 0.5
-        return chest, {
-            foot = knees,
-            top = GetPedBoneCoords(ped, Bones.neck, 0.0, 0.0, 0.0),
-            radius = 0.33, turns = Obt.Num(cfg.cocoonTurns, 1.0, 5.0, 5.0), girth = 0.13 * girth,
-        }
+    if style ~= 1 and style ~= 2 then return chest, nil end
+    local w = g.wrap
+    if not w then
+        w = {}
+        g.wrap = w
     end
-    return chest, nil
+    w.top = GetPedBoneCoords(ped, Bones.neck, 0.0, 0.0, 0.0)
+    if style == 1 then
+        w.foot = GetPedBoneCoords(ped, Bones.pelvis, 0.0, 0.0, 0.0)
+        w.radius, w.turns, w.girth = 0.30, Obt.Num(CFG.coilTurns, 1.0, 5.0, 2.5), 0.10 * girth
+    else
+        w.foot = (GetPedBoneCoords(ped, Bones.lCalf, 0.0, 0.0, 0.0) + GetPedBoneCoords(ped, Bones.rCalf, 0.0, 0.0, 0.0)) * 0.5
+        w.radius, w.turns, w.girth = 0.33, Obt.Num(CFG.cocoonTurns, 1.0, 5.0, 5.0), 0.13 * girth
+    end
+    return chest, w
 end
 
--- grabs[i] = { ped = entity, style = 0|1|2 } for the arms that hold someone
-local function drawArms(anchor, n, length, t, grabs, girth, spread)
-    local bs = bases(anchor, n, spread)
+-- bs = bases(...); grabs[i] = { ped = entity, style = 0|1|2 } for the arms that hold someone
+local function drawArms(bs, anchor, n, length, t, grabs, girth, spread)
     for i = 1, n do
         local g = grabs[i]
-        local tip, wrap
-        if g then tip, wrap = grip(g.ped, g.style, girth) end
-        if tip then
-            Draw.Tentacle(bs[i], tip, t, {
-                seg = 20, r0 = 0.26 * girth, r1 = 0.09 * girth, sway = 0.12, phase = i * 1.7, lift = 0.6, wrap = wrap,
-            })
+        if g and g.ped and DoesEntityExist(g.ped) then
+            local tip, wrap = grip(g, girth)
+            GRAB.r0, GRAB.r1, GRAB.phase, GRAB.wrap = 0.26 * girth, 0.09 * girth, i * 1.7, wrap
+            Draw.Tentacle(bs[i], tip, t, GRAB)
         else
-            Draw.Tentacle(bs[i], idleTip(bs[i], i, t, length), t, {
-                seg = 14, r0 = 0.26 * girth, r1 = 0.05 * girth, sway = 0.4, phase = i * 1.7, lift = 0.15,
-            })
+            IDLE.r0, IDLE.r1, IDLE.phase = 0.26 * girth, 0.05 * girth, i * 1.7
+            Draw.Tentacle(bs[i], idleTip(bs[i], i, t, length), t, IDLE)
         end
     end
     -- thin smoke licking up round the foot of the arms
-    Draw.Wisps(anchor, t, { count = n + 2, radius = spread + 0.45, height = 1.3, width = 0.3, alpha = 0.5 })
+    FOOT.count, FOOT.radius = n + 2, spread + 0.45
+    Draw.Wisps(anchor, t, FOOT)
 end
 
 local function targetPoint(ped)
@@ -100,7 +105,9 @@ RegisterPower({
         local fwd = GetEntityForwardVector(ped)
         local anchor = Act.GroundAt(GetEntityCoords(ped) + fwd * cfg.anchorDistance)
         ctx.store.anchor = anchor
-        ctx.store.grabs = {}   -- tentacle index -> { ped, tag, untilMs }
+        ctx.store.bases = bases(anchor, cfg.tentacles, cfg.spread)
+        ctx.store.nextCheck = 0
+        ctx.store.grabs = {}   -- tentacle index -> { ped, tag, untilMs, style }
         ctx.store.cool = {}    -- ped -> regrab time
         ctx.store.nextSeek = 0
         ctx:burst('appear', anchor, 1.1, 'land')
@@ -120,11 +127,14 @@ RegisterPower({
         local t = ctx:elapsed()
         local now = GetGameTimer()
 
-        -- expire / validate grabs
-        for i, g in pairs(st.grabs) do
-            if not DoesEntityExist(g.ped) or IsPedDeadOrDying(g.ped, true) or now > g.untilMs
-               or #(GetEntityCoords(g.ped) - st.anchor) > cfg.reach + 4.0 then
-                release(ctx, i, 'expired')
+        -- expire / validate grabs: five times a second is plenty
+        if now >= st.nextCheck then
+            st.nextCheck = now + 200
+            for i, g in pairs(st.grabs) do
+                if not DoesEntityExist(g.ped) or IsPedDeadOrDying(g.ped, true) or now > g.untilMs
+                   or #(GetEntityCoords(g.ped) - st.anchor) > cfg.reach + 4.0 then
+                    release(ctx, i, 'expired')
+                end
             end
         end
 
@@ -158,11 +168,7 @@ RegisterPower({
             end
         end
 
-        local held = {}
-        for i, g in pairs(st.grabs) do
-            if DoesEntityExist(g.ped) then held[i] = g end
-        end
-        drawArms(st.anchor, cfg.tentacles, cfg.length, t, held, cfg.thickness, cfg.spread)
+        drawArms(st.bases, st.anchor, cfg.tentacles, cfg.length, t, st.grabs, cfg.thickness, cfg.spread)
     end,
 
     onEvent = function(ctx, name, victimSid, tag)
@@ -195,6 +201,7 @@ RegisterPower({
             r.store.s = Obt.Num(data.s, 0.2, 3.0, 0.9)
             r.store.targets = {}
             if r.store.anchor then
+                r.store.bases = bases(r.store.anchor, r.store.n, r.store.s)
                 Fx.AtCoord(r.key, 'mist', r.store.anchor, 1.3)
                 r.store.pool = Draw.Pool(r.store.anchor, 2.2 + r.store.s * 2.0, Obt.Num(data.life, 1, 120, 25) + 20)
             end
@@ -202,6 +209,7 @@ RegisterPower({
         stop = function(r) Draw.Unpool(r.store.pool) end,
         targets = function(r, data)
             r.store.targets = {}
+            r.store.lookAt = 0
             local list = type(data.list) == 'table' and data.list or {}
             for k = 1, math.min(#list, 12) do
                 local e = list[k]
@@ -210,13 +218,19 @@ RegisterPower({
             end
         end,
         tick = function(r)
-            if not r.store.anchor then return end
-            local held = {}
-            for i, e in pairs(r.store.targets) do
-                local ped = Runner.RefPed(e.ref)
-                if ped ~= 0 and DoesEntityExist(ped) and IsEntityAPed(ped) then held[i] = { ped = ped, style = e.style } end
+            local st = r.store
+            if not st.anchor then return 500 end
+            if #(Remote.me - st.anchor) > Remote.FAR then return 500 end   -- out of sight: look again later
+            -- which ped each arm holds is looked up twice a second, not every frame
+            local now = GetGameTimer()
+            if now >= (st.lookAt or 0) then
+                st.lookAt = now + 500
+                for _, e in pairs(st.targets) do
+                    local ped = Runner.RefPed(e.ref)
+                    e.ped = (ped ~= 0 and DoesEntityExist(ped) and IsEntityAPed(ped)) and ped or nil
+                end
             end
-            drawArms(r.store.anchor, r.store.n, r.store.l, r:elapsed(), held, r.store.g, r.store.s)
+            drawArms(st.bases, st.anchor, st.n, st.l, r:elapsed(), st.targets, st.g, st.s)
         end,
     },
 })

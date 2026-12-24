@@ -9,6 +9,7 @@
 -- Visible in 5s: your armour bar fills, strands of smoke wrap your body, then a dark smoking
 -- shell clings to torso, arms and legs; the hint shows your dots and the reduction.
 
+local STRAND = { seg = 10, r0 = 0.09, r1 = 0.03, sway = 0.15, lift = 0.5 }
 local ANCHORS = { Bones.spine3, Bones.lForearm, Bones.rForearm, Bones.lCalf, Bones.rCalf, Bones.head }
 
 -- The share of damage the armour takes away, from the caster's dots. Returns reduction, obt, fort.
@@ -62,7 +63,7 @@ RegisterPower({
 
     onTick = function(ctx)
         local now = GetGameTimer()
-        if now > ctx.store.weaveUntil then return end
+        if now > ctx.store.weaveUntil then return 500 end   -- the armour has formed: nothing more to draw
         -- the weave: strands rise from the ground and wrap onto the body
         local ped = ctx.ped
         local pos = GetEntityCoords(ped)
@@ -70,8 +71,8 @@ RegisterPower({
         for i, b in ipairs(ANCHORS) do
             local base = pos + ctx.store.roots[i] * (1.0 - k * 0.6)
             local tip = GetPedBoneCoords(ped, b, 0.0, 0.0, 0.0)
-            Draw.Tentacle(base, base + (tip - base) * math.min(1.0, k * 1.6), ctx:elapsed(), {
-                seg = 10, r0 = 0.09, r1 = 0.03, sway = 0.15, phase = i, lift = 0.5, ent = ped })
+            STRAND.phase = i
+            Draw.Tentacle(base, base + (tip - base) * math.min(1.0, k * 1.6), ctx:elapsed(), STRAND)
         end
     end,
 

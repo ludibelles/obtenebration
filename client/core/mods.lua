@@ -20,14 +20,16 @@ local DEFAULTS = {
 
 local FX_PRIORITY = { cloud = 4, aura = 3, wisps = 2, trail = 1 }
 
+local FLAGS = { 'invincible', 'proofs', 'noFire', 'noRagdoll', 'ignored', 'notTargetable',
+                'freeze', 'invisible', 'noCollision', 'scorched', 'wet' }
+
 local function effective()
     local e = {}
     for k, v in pairs(DEFAULTS) do e[k] = v end
     for _, m in pairs(stack) do
         if m.alpha then e.alpha = math.min(e.alpha, m.alpha) end
-        for _, b in ipairs({ 'invincible', 'proofs', 'noFire', 'noRagdoll', 'ignored', 'notTargetable',
-                             'freeze', 'invisible', 'noCollision', 'scorched', 'wet' }) do
-            if m[b] then e[b] = true end
+        for i = 1, #FLAGS do
+            if m[FLAGS[i]] then e[FLAGS[i]] = true end
         end
         if m.moveRate then e.moveRate = math.max(e.moveRate, m.moveRate) end
         if m.sprint then e.sprint = math.max(e.sprint, m.sprint) end
@@ -100,25 +102,39 @@ local function apply(force)
     Mods.current = e
 end
 
-local frameThread = false
+-- Some modifiers only hold for the frame they are set in (move rate, no firing, wetness, walking
+-- through things), so they are renewed every frame – but only while one of them is in force.
+-- With only lasting modifiers on (damage taken, alpha, ...) the thread wakes twice a second,
+-- just to notice a new ped after a respawn. Every push starts a fresh thread, so a modifier
+-- that needs the next frame never waits for a sleeping one.
+local NO_FIRE = { 24, 25, 37, 45, 47, 58, 140, 141, 142, 143, 257, 263, 264 }
+local POOLS = { 'CPed', 'CVehicle' }
+local generation = 0
 local ghostNear, ghostScanAt = {}, 0
 local function ensureFrameThread()
-    if frameThread then return end
-    frameThread = true
+    generation = generation + 1
+    local mine = generation
     CreateThread(function()
-        while next(stack) ~= nil do
+        while mine == generation and next(stack) ~= nil do
             local e = Mods.current or effective()
             local ped = PlayerPedId()
             if ped ~= curPed then apply(true) end
-            if e.moveRate ~= 1.0 then SetPedMoveRateOverride(ped, e.moveRate) end
+            local everyFrame = false
+            if e.moveRate ~= 1.0 then
+                SetPedMoveRateOverride(ped, e.moveRate)
+                everyFrame = true
+            end
             if e.noFire then
                 DisablePlayerFiring(PlayerId(), true)
-                for _, c in ipairs({ 24, 25, 37, 45, 47, 58, 140, 141, 142, 143, 257, 263, 264 }) do
-                    DisableControlAction(0, c, true)
-                end
+                for i = 1, #NO_FIRE do DisableControlAction(0, NO_FIRE[i], true) end
+                everyFrame = true
             end
-            if e.wet then SetPedWetnessEnabledThisFrame(ped) end
+            if e.wet then
+                SetPedWetnessEnabledThisFrame(ped)
+                everyFrame = true
+            end
             if e.ghost > 0.0 then
+                everyFrame = true
                 -- who is close is looked up a few times a second; the no-collision itself has to
                 -- be renewed every frame, but only for those few
                 local now = GetGameTimer()
@@ -127,8 +143,10 @@ local function ensureFrameThread()
                     ghostNear = {}
                     local pos = GetEntityCoords(ped)
                     local reach = e.ghost + 3.0
-                    for _, pool in ipairs({ 'CPed', 'CVehicle' }) do
-                        for _, ent in ipairs(GetGamePool(pool)) do
+                    for p = 1, #POOLS do
+                        local pool = GetGamePool(POOLS[p])
+                        for i = 1, #pool do
+                            local ent = pool[i]
                             if ent ~= ped and #(GetEntityCoords(ent) - pos) < reach then
                                 ghostNear[#ghostNear + 1] = ent
                             end
@@ -143,9 +161,8 @@ local function ensureFrameThread()
                     end
                 end
             end
-            Wait(0)
+            Wait(everyFrame and 0 or 500)
         end
-        frameThread = false
     end)
 end
 

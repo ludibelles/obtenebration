@@ -41,18 +41,25 @@ end
 ---Best ped within `coneDeg` of the camera ray, in range, with line of sight.
 function Targeting.PedInCone(camPos, dir, range, coneDeg, origin)
     local me = PlayerPedId()
-    local best, bestAng = nil, coneDeg
-    for _, ped in ipairs(GetGamePool('CPed')) do
-        if not isIgnored(ped) and not IsPedDeadOrDying(ped, true) then
-            local pp = GetEntityCoords(ped) + vector3(0.0, 0.0, 0.3)
-            if #(pp - origin) <= range then
-                local v = pp - camPos
-                local l = #v
+    local best, bestCos = nil, math.cos(math.rad(coneDeg))
+    local pool = GetGamePool('CPed')
+    local ox, oy, oz, r2 = origin.x, origin.y, origin.z, range * range
+    local cx, cy, cz = camPos.x, camPos.y, camPos.z
+    for i = 1, #pool do
+        local ped = pool[i]
+        if ped ~= me and Targeting.ignore[ped] ~= true then
+            -- one call per ped (where is it?); everything else is asked only about a ped that is
+            -- in range AND nearer the crosshair than the best so far
+            local c = GetEntityCoords(ped)
+            local px, py, pz = c.x, c.y, c.z + 0.3
+            local dx, dy, dz = px - ox, py - oy, pz - oz
+            if dx * dx + dy * dy + dz * dz <= r2 then
+                local vx, vy, vz = px - cx, py - cy, pz - cz
+                local l = math.sqrt(vx * vx + vy * vy + vz * vz)
                 if l > 0.5 then
-                    local cosA = (v.x * dir.x + v.y * dir.y + v.z * dir.z) / l
-                    local ang = math.deg(math.acos(Obt.Clamp(cosA, -1.0, 1.0)))
-                    if ang < bestAng and HasEntityClearLosToEntity(me, ped, 17) then
-                        best, bestAng = ped, ang
+                    local cosA = (vx * dir.x + vy * dir.y + vz * dir.z) / l
+                    if cosA > bestCos and not IsPedDeadOrDying(ped, true) and HasEntityClearLosToEntity(me, ped, 17) then
+                        best, bestCos = ped, cosA
                     end
                 end
             end
@@ -117,8 +124,14 @@ local function evaluate(spec, origin)
     return p, ped
 end
 
+-- the reticle's colours at their different strengths, made once
+local TC = Config.Draw.target
+local COL_120, COL_28 = { TC[1], TC[2], TC[3], 120 }, { TC[1], TC[2], TC[3], 28 }
+local COL_90, COL_35 = { TC[1], TC[2], TC[3], 90 }, { TC[1], TC[2], TC[3], 35 }
+local UP_SMALL = vector3(0.0, 0.0, 0.02)
+
 local function drawPreview(spec, origin, p, ped, t)
-    local col = Config.Draw.target
+    local col = TC
     if spec.mode == 'ped' or (spec.mode == 'pointOrPed' and ped) then
         if ped then
             -- lock-on highlight drawn with world markers only. The ped itself is never touched
@@ -127,23 +140,22 @@ local function drawPreview(spec, origin, p, ped, t)
             local feet = pp - vector3(0.0, 0.0, 0.95)
             Draw.Chevron(pp + vector3(0.0, 0.0, 1.35 + math.sin(t * 6.0) * 0.08), 0.45, col)
             Draw.Ring(feet, 0.75, col, t * 90.0)
-            Draw.Ring(feet + vector3(0.0, 0.0, 0.02), 0.55 + math.sin(t * 5.0) * 0.05, { col[1], col[2], col[3], 120 }, -t * 120.0)
-            Draw.Cylinder(feet, 0.62, 2.1, { col[1], col[2], col[3], 28 })
+            Draw.Ring(feet + UP_SMALL, 0.55 + math.sin(t * 5.0) * 0.05, COL_120, -t * 120.0)
+            Draw.Cylinder(feet, 0.62, 2.1, COL_28)
         end
     end
     if spec.mode ~= 'ped' and not ped then
         local pulse = 0.85 + math.sin(t * 5.0) * 0.12
         Draw.Ring(p + vector3(0.0, 0.0, 0.03), (spec.previewRadius or 0.9) * pulse, col, t * 60.0)
-        Draw.Cylinder(p, 0.06, 2.2, { col[1], col[2], col[3], 90 })
+        Draw.Cylinder(p, 0.06, 2.2, COL_90)
     end
     -- faint range ring around the origin
-    Draw.Ring(origin - vector3(0.0, 0.0, 0.95), spec.range, { col[1], col[2], col[3], 35 })
+    Draw.Ring(origin - vector3(0.0, 0.0, 0.95), spec.range, COL_35)
 end
 
+local AIM_CONTROLS = { 24, 25, 38, 44, 140, 141, 142, 143, 194, 200, 257, 263, 264 }
 local function disableDuringTargeting()
-    for _, c in ipairs({ 24, 25, 38, 44, 140, 141, 142, 143, 194, 200, 257, 263, 264 }) do
-        DisableControlAction(0, c, true)
-    end
+    for i = 1, #AIM_CONTROLS do DisableControlAction(0, AIM_CONTROLS[i], true) end
 end
 
 ---Blocking target selection. Returns result or nil when cancelled/no target.
@@ -170,11 +182,23 @@ function Targeting.Run(spec)
     local deadline = GetGameTimer() + Config.Targeting.timeout * 1000
     local result, reason
     local lastPed
+    -- What is under the crosshair is worked out `scanMs` apart (a ray into the world, and for
+    -- powers that take a person a look at every ped nearby): about 16 times a second. The marker
+    -- is drawn and the keys are read every frame, from the latest answer.
+    local scanMs = tonumber(Config.Targeting.scanMs) or 60
+    local scanAt, p, ped = 0, nil, nil
     while true do
-        local t = GetGameTimer() / 1000.0
-        if spec.origin == nil then origin = GetEntityCoords(PlayerPedId()) end
+        local now = GetGameTimer()
+        local t = now / 1000.0
+        local me = PlayerPedId()
+        if spec.origin == nil then origin = GetEntityCoords(me) end
         disableDuringTargeting()
-        local p, ped = evaluate(spec, origin)
+        if now >= scanAt or not p then
+            scanAt = now + scanMs
+            p, ped = evaluate(spec, origin)
+        elseif ped and not DoesEntityExist(ped) then
+            ped = nil                              -- gone since the last look
+        end
 
         if ped ~= lastPed then
             if ped then Sfx.Cue('hover') end
@@ -199,8 +223,8 @@ function Targeting.Run(spec)
             reason = 'cancelled'
             break
         end
-        if GetGameTimer() > deadline then reason = 'timeout' break end
-        if IsEntityDead(PlayerPedId()) then reason = 'dead' break end
+        if now > deadline then reason = 'timeout' break end
+        if IsEntityDead(me) then reason = 'dead' break end
         Wait(0)
     end
 

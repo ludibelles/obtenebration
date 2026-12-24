@@ -3,6 +3,7 @@
 -- durations, cooldowns, blood), server handshake and exports.
 
 local menuOpen = false
+local blockWeaponKeys          -- set further down, if the hotbar blocks the weapon keys
 local perms = { dev = Config.DevMode, devMode = Config.DevMode }
 Obt.Perms = perms
 
@@ -60,6 +61,8 @@ local function buildState()
     for id, untilMs in pairs(Runner.cdUntil) do
         if untilMs > now then
             cds[id] = { left = untilMs - now, total = math.floor(Obt.Cooldown(id) * 1000) }
+        else
+            Runner.cdUntil[id] = nil      -- over: forget it, so "nothing going on" is cheap to see
         end
     end
     return { type = 'state', active = active, cooldowns = cds, busy = Runner.busy }
@@ -68,7 +71,7 @@ end
 local lastStateJson
 local function pushState(force)
     local st = buildState()
-    local js = json.encode({ st.active and #st.active, st.busy, next(st.cooldowns) ~= nil })
+    local js = ('%d|%s|%s'):format(#st.active, tostring(st.busy), tostring(next(st.cooldowns) ~= nil))
     -- send every tick while something is running; otherwise only on change
     if force or #st.active > 0 or next(st.cooldowns) ~= nil or js ~= lastStateJson then
         lastStateJson = js
@@ -76,20 +79,7 @@ local function pushState(force)
     end
 end
 
-AddEventHandler('obt:stateChanged', function() pushState(true) end)
-
-CreateThread(function()
-    local wasPaused = false
-    while true do
-        Wait(250)
-        pushState(false)
-        local paused = IsPauseMenuActive()
-        if paused ~= wasPaused then
-            wasPaused = paused
-            UI.Send({ type = 'visible', show = not paused })
-        end
-    end
-end)
+-- (the thread that calls pushState regularly is further down, with the wheel)
 
 -------------------------------------------------------------------------------
 -- Radial wheel
@@ -109,6 +99,7 @@ local function openMenu()
     end
     if Targeting.active then Targeting.Cancel() return end
     menuOpen = true
+    if blockWeaponKeys then blockWeaponKeys() end
     SetNuiFocus(true, true)
     SetNuiFocusKeepInput(false)
     local st = buildState()
@@ -143,11 +134,27 @@ RegisterNUICallback('stop', function(data, cb)
     if type(id) == 'string' and Runner.active[id] then Runner.Stop(id, 'toggle') end
 end)
 
--- Death closes the wheel
+-- One slow thread for everything the HUD needs to keep an eye on: four times a second.
+-- While no power is active, none is recovering and nothing is being aimed, the state is not
+-- even built: changes are pushed at once by the obt:stateChanged event.
+AddEventHandler('obt:stateChanged', function()
+    pushState(true)
+    if blockWeaponKeys then blockWeaponKeys() end
+end)
+
 CreateThread(function()
+    local wasPaused, wasQuiet = false, false
     while true do
-        Wait(500)
-        if menuOpen and IsEntityDead(PlayerPedId()) then closeMenu() end
+        Wait(250)
+        local quiet = next(Runner.active) == nil and next(Runner.cdUntil) == nil and not Runner.busy
+        if not (quiet and wasQuiet) then pushState(false) end     -- (one last push as things go quiet)
+        wasQuiet = quiet
+        local paused = IsPauseMenuActive()
+        if paused ~= wasPaused then
+            wasPaused = paused
+            UI.Send({ type = 'visible', show = not paused })
+        end
+        if menuOpen and IsEntityDead(PlayerPedId()) then closeMenu() end   -- death closes the wheel
     end
 end)
 
@@ -162,54 +169,76 @@ if Config.Hotbar.enabled then
         RegisterCommand(cmd, function()
             if menuOpen or IsPauseMenuActive() or IsNuiFocused() then return end
             local id = Config.Hotbar.slots[i]
-            if id and Runner.defs[id] then Runner.Activate(id) end
+            if id and Runner.defs[id] then
+                if blockWeaponKeys then blockWeaponKeys() end   -- before anything else: this key also picks a weapon
+                Runner.Activate(id)
+            end
         end, false)
         RegisterKeyMapping(cmd, ('Obtenebration: hotbar slot %d'):format(i), 'keyboard', tostring(i))
     end
 
-    if Config.Hotbar.blockWeaponKeys then
-        CreateThread(function()
-            while true do
-                for _, c in ipairs(WEAPON_SLOT_CONTROLS) do DisableControlAction(0, c, true) end
-                Wait(0)
-            end
-        end)
+    -- Keys 1-9 also pick weapons. Stopping that means switching those controls off again every
+    -- frame, so it is only done for players who actually use their powers: from the first power
+    -- (or the first time the wheel opens) until `blockMinutes` after the last one. A player who
+    -- never touches Obtenebration never runs this loop. blockWeaponKeys = 'always' keeps it on.
+    local mode = Config.Hotbar.blockWeaponKeys
+    if mode then
+        local controls = {}
+        for i = 1, 9 do
+            if Config.Hotbar.slots[i] then controls[#controls + 1] = WEAPON_SLOT_CONTROLS[i] end
+        end
+        local n = #controls
+        local blockUntil, blocking = 0, false
+        blockWeaponKeys = function()
+            if n == 0 then return end
+            blockUntil = GetGameTimer() + math.floor((tonumber(Config.Hotbar.blockMinutes) or 10) * 60000)
+            if blocking then return end
+            blocking = true
+            for i = 1, n do DisableControlAction(0, controls[i], true) end     -- this very frame, too
+            CreateThread(function()
+                local frames = 0
+                while true do
+                    for i = 1, n do DisableControlAction(0, controls[i], true) end
+                    frames = frames + 1
+                    if frames >= 120 then           -- look at the clock every couple of seconds only
+                        frames = 0
+                        -- (never while a power is still running, however long it lasts)
+                        if mode ~= 'always' and GetGameTimer() > blockUntil and next(Runner.active) == nil then break end
+                    end
+                    Wait(0)
+                end
+                blocking = false
+            end)
+        end
+        if mode == 'always' then blockWeaponKeys() end
     end
 end
 
 -------------------------------------------------------------------------------
 -- Always-available emergency stop
 -------------------------------------------------------------------------------
--- /obt_smoke: look at, or change, how the smoke is made – for this player, until they leave.
+-- /obt_smoke: look at, or change, what the drawn smoke may cost – for this player, until they leave.
 --   /obt_smoke                 show the numbers
 --   /obt_smoke off | on        no smoke at all / smoke again
---   /obt_smoke particles       the game's own smoke (the default)
---   /obt_smoke ribbons         smoke drawn by this script (see Config.Draw.mode before using it)
---   /obt_smoke emitters 20     particle mode: at most 20 emitters at once
---   /obt_smoke 400             ribbon mode: at most 400 triangles per frame
---   /obt_smoke detail 1        ribbon mode: never more than detail level 1 (0..3)
---   /obt_smoke plain|textured  ribbon mode: plain strips / our textures
+--   /obt_smoke 400             at most 400 triangles per frame (never above Config.Draw.maxTriangles)
+--   /obt_smoke detail 1        never more than detail level 1 (0..3)
+--   /obt_smoke plain|textured  plain strips / our textures
+--   /obt_smoke cull off|on     also draw smoke that is off screen / leave it out (the default)
 RegisterCommand('obt_smoke', function(_, args)
     local a, b = tostring(args[1] or ''):lower(), args[2]
     local set = {}
     if a == 'off' then set.on = false
     elseif a == 'on' then set.on = true
-    elseif a == 'particles' or a == 'ribbons' then set.mode, set.on = a, true
     elseif a == 'plain' then set.textured = false
     elseif a == 'textured' then set.textured = true
-    elseif a == 'emitters' and tonumber(b) then set.maxEmitters = tonumber(b)
+    elseif a == 'cull' then set.cull = tostring(b):lower() ~= 'off'
     elseif a == 'detail' and tonumber(b) then set.detail = tonumber(b)
     elseif tonumber(a) then set.maxTriangles = tonumber(a) end
     local st = Draw.Tune(set)
-    local msg
-    if not st.on then
-        msg = 'Smoke OFF'
-    elseif st.mode == 'particles' then
-        msg = ('Smoke: game particles · %d of %d emitters'):format(st.emitters, st.maxEmitters)
-    else
-        msg = ('Smoke: drawn ribbons · up to %d triangles a frame (peak so far %d) · detail %d · %s'):format(
-            st.max, st.peak, st.detail, st.textured and 'textured' or 'plain strips')
-    end
+    local msg = not st.on and 'Smoke OFF'
+        or ('Smoke: %d of at most %d triangles a frame (peak so far %d) · detail %d · %s%s'):format(
+            st.tris, st.max, st.peak, st.detail, st.textured and 'textured' or 'plain strips',
+            st.cull and '' or ' · drawing off-screen smoke too')
     UI.Toast(msg, 'info')
     Obt.Log('info', msg)
 end, false)

@@ -26,6 +26,7 @@ local function topRequest()
     return best
 end
 
+-- Runs only while a timecycle is fading in, out or over to another one.
 local function ensureTcThread()
     if tcThread then return end
     tcThread = true
@@ -71,6 +72,12 @@ local function ensureTcThread()
             end
 
             if not tcCur.name and not want then
+                tcThread = false
+                return
+            end
+            -- Settled on what is wanted: the game keeps the modifier as it is, so there is nothing
+            -- left to do each frame. Every change of the requests starts this thread again.
+            if want and tcCur.name == want.name and tcCur.strength == tcCur.target then
                 tcThread = false
                 return
             end

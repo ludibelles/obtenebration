@@ -42,6 +42,7 @@ RegisterPower({
             SetCurrentPedWeapon(ctx.ped, UNARMED, true)
         end
         if IsEntityOnFire(ctx.ped) then StopEntityFire(ctx.ped) end
+        return 200      -- nothing here needs every frame (what does is in client/core/mods.lua)
     end,
 
     verify = function(ctx)
