@@ -19,7 +19,8 @@ function State.Get(src)
             blood    = Config.Blood.start,
             lastCast = -1e9, -- last activation/stop time (actions are accepted for a grace period after)
             holds    = {},   -- [key] = { ref = {sid|net}, tag } victims frozen/grabbed by this player
-            rate     = { act = { t = 0, n = 0 }, relay = { t = 0, n = 0 } },
+            rate     = { act = { t = 0, n = 0 }, relay = { t = 0, n = 0 }, misc = { t = 0, n = 0 } },
+            trail    = {},   -- the last few things this player's client asked for (drop / crash log)
         }
         players[src] = p
     end
@@ -56,4 +57,13 @@ function State.RecentlyCasting(src)
     if not p then return false end
     if next(p.active) then return true end
     return (now() - p.lastCast) <= Config.Security.recentCastGrace
+end
+
+---Remember what a player's client just asked for. Kept short; printed if they drop.
+function State.Note(src, what)
+    local p = players[src]
+    if not p then return end
+    local t = p.trail
+    t[#t + 1] = ('%.1f %s'):format(now(), what)
+    if #t > 12 then table.remove(t, 1) end
 end

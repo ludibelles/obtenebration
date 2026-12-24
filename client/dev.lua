@@ -5,6 +5,9 @@
 --   /obt_all          self-test: fire every power in turn, check its effect and its cleanup
 --   /obt_fx [asset effect | slot]   test particle candidates 3 m in front of you
 --   /obt_debug        toggle the debug overlay (active powers, handles, entities, errors)
+--   /obt_trace        toggle crash tracing: every power step and ped action is printed to F8 and
+--                     so to FiveM's log file; after a crash the last TRACE lines say what ran
+--   /obt_dots [obtenebration] [fortitude]   show or set your own dots (Armor of the Abyss)
 --   /obt_tp [clear]   spawn a stand-still test dummy 5 m ahead (max Config.Dev.maxDummies)
 --   /obt_stop         (always available, client/main.lua) stop and reset everything
 
@@ -293,6 +296,28 @@ end, false)
 local function countPool(pool)
     return #GetGamePool(pool)
 end
+
+RegisterCommand('obt_trace', function()
+    if not canDev() then return end
+    Obt.tracing = not Obt.tracing
+    UI.Toast(Obt.tracing and 'Tracing ON – every step is printed to F8 and the FiveM log.' or 'Tracing off.', 'info')
+    Obt.Log('info', 'tracing %s', Obt.tracing and 'on' or 'off')
+end, false)
+
+RegisterCommand('obt_dots', function(_, args)
+    if not canDev() then return end
+    local obt, fort = tonumber(args[1]), tonumber(args[2])
+    CreateThread(function()
+        if obt then
+            TriggerServerEvent('obt:dots', obt, fort or Obt.Dots('Fortitude'))
+            Wait(500)   -- the server answers through the state bag
+        end
+        local o, f = Obt.Dots('Obtenebration'), Obt.Dots('Fortitude')
+        local cfg = Obt.PowerCfg('ArmorOfTheAbyss')
+        local less = math.min(cfg.maxReduction, (o + f) * cfg.reductionPerDot)
+        UI.Toast(('Obtenebration %d, Fortitude %d – Armor of the Abyss: %d%% less damage'):format(o, f, math.floor(less * 100 + 0.5)), 'info')
+    end)
+end, false)
 
 RegisterCommand('obt_debug', function()
     if not canDev() then return end

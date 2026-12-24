@@ -8,7 +8,7 @@
 
 local function shapes(victims, t)
     for vi, ped in ipairs(victims) do
-        if DoesEntityExist(ped) then
+        if DoesEntityExist(ped) and not IsEntityDead(ped) then
             local c = GetEntityCoords(ped)
             for i = 1, 3 do
                 local a = t * 0.4 + vi + i * 2.1
@@ -59,13 +59,16 @@ RegisterPower({
 
     remote = {
         start = function(r, data)
-            r.store.refs = type(data.v) == 'table' and data.v or {}
+            -- from the network: at most a handful of victims
+            r.store.refs = {}
+            local list = type(data.v) == 'table' and data.v or {}
+            for i = 1, math.min(#list, 10) do r.store.refs[i] = list[i] end
         end,
         tick = function(r)
             local victims = {}
             for _, ref in ipairs(r.store.refs) do
                 local p = Runner.RefPed(ref)
-                if p ~= 0 and p ~= PlayerPedId() then victims[#victims + 1] = p end
+                if p ~= 0 and p ~= PlayerPedId() and DoesEntityExist(p) then victims[#victims + 1] = p end
             end
             shapes(victims, r:elapsed())
         end,

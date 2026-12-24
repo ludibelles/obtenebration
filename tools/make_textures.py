@@ -11,6 +11,9 @@ alpha channel: the colour comes from the draw call (client/core/draw.lua).
   smoke.png  the same strip with billowing edges and churning density inside.
              Used for the body of a tentacle or a column of darkness.
 
+  puff.png   a round cloud: solid in the middle, with a billowing edge that fades out.
+             Drawn facing the camera to give the Shroud of Night a heart nothing shows through.
+
 u runs across the strip, v along it. The strip looks the same whichever end is up, so it does
 not matter which way a renderer counts v.
 """
@@ -86,7 +89,23 @@ def smoke():
     save(body * churn * ends(h, 0.10), 'smoke.png')
 
 
+def puff():
+    n = 256
+    rng = np.random.default_rng(1666)
+    y, x = np.mgrid[-1.0:1.0:n * 1j, -1.0:1.0:n * 1j]
+    r = np.sqrt(x * x + y * y)
+    ang = np.arctan2(y, x)
+    # the rim billows: its radius changes round the circle (a sum of a few slow waves)
+    rim = 0.80 + 0.045 * np.sin(ang * 3.0 + 0.6) + 0.035 * np.sin(ang * 5.0 + 2.1) + 0.02 * np.sin(ang * 9.0 + 4.0)
+    body = smooth((rim - r) / 0.30)
+    # the outer part is eaten away in places; the middle stays solid
+    fray = fbm(n, n, 6, 6, 3, rng)
+    edge = smooth((r - 0.42) / 0.35)
+    save(np.clip(body * (1.0 - edge * fray * 0.9) * 1.15, 0.0, 1.0), 'puff.png')
+
+
 if __name__ == '__main__':
     os.makedirs(OUT, exist_ok=True)
     wisp()
     smoke()
+    puff()

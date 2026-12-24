@@ -25,9 +25,9 @@ The darkness is drawn as smoke: every tentacle is one continuous strand of black
 | # | Power | Source | Use | What you see within ~10 s |
 |---|---|---|---|---|
 | • | **Shadow Play** | V20 p.188 | self, toggle | Darkness curling in your hands, wisps at your feet and head; a faint ring around you. Nearby NPCs panic, flee and can't aim. You are near-silent and the AI ignores you. |
-| •• | **Shroud of Night** | V20 p.189 | aim at ground | A cloud of darkness that stays where you cast it. **You** see straight through it: only a faint ring and thin wisps mark its edge. **Anyone else inside sees nothing at all** (black screen) until they get out; NPCs inside can't aim and mortals flee. People outside see a mound of thick black smoke. |
-| ••• | **Arms of the Abyss** | V20 p.189 | self | Four arms of black smoke rise from a pool of pitch 3 m ahead and grab anyone within 9 m: victims writhe, are pinned and take damage. Grabbed players mash **Space** to escape. **X** releases everyone. |
-| •••• | **Black Metamorphosis** | V20 p.189-190 | self, toggle | Your body turns charred and dark with an aura, and four arms of smoke sway from your back. You take 40 % damage and deal 2.5x melee damage. **H** lashes everything in front of you; nearby mortals flee. |
+| •• | **Shroud of Night** | V20 p.189 | aim at ground | A cloud of darkness that stays where you cast it. **Anyone inside sees nothing at all**: a black screen and a prompt telling them to walk out. **Anyone outside sees a solid black cloud** and can't make out who is in it. **You, the caster,** see the same cloud as a faint ghost and look straight through it, from outside and from inside. NPCs inside can't aim and mortals flee. |
+| ••• | **Arms of the Abyss** | V20 p.189 | self | Six tall, thick arms of black smoke rise from a pool of pitch 3.5 m ahead and seize anyone within 10 m: victims writhe, are pinned and take damage. An arm either holds on at the chest, coils round the torso, or winds round the victim from knees to neck. Grabbed players mash **Space** to escape. **X** releases everyone. |
+| •••• | **Black Metamorphosis** | V20 p.189-190 | self, toggle | Your body turns charred and dark with an aura, and six long arms of smoke fan out from your back. You take 40 % damage and deal 2.5x melee damage. **H** lashes everything in front of you; nearby mortals flee. |
 | ••••• | **Tenebrous Form** | V20 p.190 | self, toggle | You become a near-transparent smoke cloud: invulnerable to everything, faster, unarmed and ignored, and you pass through people and cars. |
 | ••••• • | **Shadowstep** | V20 p.191 | aim at a point **or** a ped | A quick fade, the dark closing where you left and opening where you arrive, a pool of pitch at both ends: you step to the aimed point. Aim at a person and they are dragged to you instead. |
 
@@ -38,7 +38,7 @@ Shadowstep is the only elder power (six dots or more) in this resource. The othe
 | Combination | Requires | Use | What you see |
 |---|---|---|---|
 | **Fear of the Dark** | Presence ••, Obtenebration •• (p.125) | self | Writhing shapes of smoke rise around up to 5 nearby people. NPCs flee and can't aim. A player victim's screen darkens and sways, with a heartbeat and shapes around them. |
-| **Armor of the Abyss** | Obtenebration •••, Fortitude ••• (p.124-125) | self, toggle | **Your armour bar is filled on cast.** Strands of smoke rise and wrap you, then harden into dark smoking plates. You take **35 % less damage** from weapons and fists while it lasts. |
+| **Armor of the Abyss** | Obtenebration •••, Fortitude ••• (p.124-125) | self, toggle | **Your armour bar is filled on cast.** Strands of smoke rise and wrap you, then harden into dark smoking plates. While it lasts you take **3 % less damage for every dot of Obtenebration and every dot of Fortitude** you have (5 + 5 dots = 30 %). The hint shows your dots and the percentage. |
 | **Shroud of Absence** | Obfuscate •••, Obtenebration ••• (p.125) | aim at ground | An area nobody looks at. People and cars inside are **not rendered** for anyone standing outside, and the AI ignores a player inside. Only the caster sees its faint outline. Hold **G** to walk it. |
 | **Shadow Mark** | Dominate •••, Obtenebration ••••• • (p.125) | target a ped, toggle | Marks a person with a violet ring only you see. While the mark lasts, press **J** to Shadowstep to their side from any distance. It builds on Shadowstep, so it was kept; add `ShadowMark = true` to `Config.DisabledPowers` to drop it. |
 
@@ -82,6 +82,8 @@ Pressing a power that is already active turns it off.
 | `/obt_all` | dev | Self-test: fires every power in turn with automatic targets. It checks each power's effect, then checks its cleanup (alpha, camera, freeze, invincibility, visibility, fade, particles, entities), and prints PASS/FAIL to chat, F8 and an on-screen panel. It spawns a test dummy if there isn't one. |
 | `/obt_tp [clear]` | dev | Spawns a stand-still test dummy 5 m ahead (1000 HP, HP label overhead, max 3). `clear` removes them. |
 | `/obt_fx [slot \| asset effect [once]]` | dev | Plays every particle candidate 3 m ahead and reports OK/FAIL for each (the optional streamed ones report SKIP when no resource streams them). Pass a slot name (`wisp`, `cloud`, ...) to test one slot, or an asset and effect pair to test any particle. |
+| `/obt_dots [obtenebration] [fortitude]` | dev | Shows your dots and what Armor of the Abyss gives you for them. With numbers, sets your own dots (for testing). |
+| `/obt_trace` | dev | Toggles crash tracing: every power start/stop and every action on a ped is printed to F8, and so to FiveM's log file. See *If the game crashes*. |
 | `/obt_debug` | dev | Toggles an overlay: active powers with time left and particle/entity/camera counts, resolved particle slots, smoke triangles drawn, holds, remote visuals, camera and timecycle state, and recent errors. |
 | `obt_admin_stop <id> [powerId]` | server console / ACE | Stops a player's powers. |
 
@@ -102,16 +104,37 @@ Everything is in `config.lua` and commented. The main switches:
 * `Config.Sync.radius`: how far away other players see your effects (default 200 m).
 * `Config.Security`: server sanity limits (range tolerance, maximum damage per action, hold duration, rate limits).
 * `Config.FX`: particle candidate chains per slot, and `streamed` (whether to use the arcane particles of `werewolf-spellcraft` when that resource is running). `Config.Sounds`: game sound names.
-* `Config.Draw`: the smoke. `smoke` and `halo` are its colours (body and violet edge), `thickness` and `strands` shape the tentacles, `pools` turns the pools of pitch on or off, `maxTriangles` and `sight` cap the cost.
-* `Config.Powers.ShroudOfNight`: `radius`, `darkness` (1.0 = complete), `casterSees`, `outsideOpacity`.
-* `Config.Powers.ArmorOfTheAbyss`: `damageTaken` (0.65 = 35 % less damage) and `armorFill` (1.0 = fill the armour bar on cast, 0 = leave it).
+* `Config.Dots`: how many dots of `Obtenebration` and `Fortitude` everyone has unless your server says otherwise (default 5 and 5, at most `max`). See *Dots* below.
+* `Config.Peds`: which peds the powers may seize, throw, drag or frighten. `animals` (default **false**), `inVehicles` (default **false**), `scripted` (default true; peds other resources created).
+* `Config.Draw`: the smoke. `smoke` and `halo` are its colours (body and violet edge), `thickness` and `strands` shape every tentacle, `pools` turns the pools of pitch on or off. `maxTriangles`, `sight` and `detailRange` cap the cost (beyond `detailRange` metres a tentacle is drawn without its fine strands).
+* `Config.Powers.ArmsOfAbyss`: `tentacles` (how many), `length`, `thickness`, `spread`, `reach`; `wrapChance` and `cocoonChance` set how often an arm coils round its victim or winds round all of them; `coilTurns` and `cocoonTurns` set how tightly.
+* `Config.Powers.BlackMetamorphosis`: `tentacles`, `tentacleLength`, `tentacleThickness`.
+* `Config.Powers.ShroudOfNight`: `radius`, `darkness` (1.0 = complete), `outsideOpacity` (1.0 = nobody sees in), `casterOpacity` (0.14 = a faint ghost; 0 = the caster sees only the ring), `casterSees`, `prompt`.
+* `Config.Powers.ArmorOfTheAbyss`: `reductionPerDot` (0.03 = 3 % per dot), `maxReduction` (the cap, 0.75) and `armorFill` (1.0 = fill the armour bar on cast, 0 = leave it).
+* `Config.Dev.trace`: start with crash tracing on (same as `/obt_trace`).
 * `Config.Powers.<Id>`: every number for every power (duration, cooldown, blood, range, damage, radius, speed...). Power defaults come from `Config.PowerDefaults`.
-* `Config.Hooks`: optional `onActivate` / `onDeactivate` callbacks, empty by default. A server `onActivate` that returns `false` vetoes an activation.
+* `Config.Hooks`: optional `onActivate` / `onDeactivate` callbacks, empty by default. A server `onActivate` that returns `false` vetoes an activation. A server `getDots(playerId)` that returns `{ Obtenebration = n, Fortitude = n }` supplies each player's dots.
 
 Exports for other resources (optional; nothing needs them):
 
 * Client: `Activate(id)`, `Stop(id)`, `StopAll()`, `IsActive(id)`, `GetActive()`.
-* Server: `IsPowerActive(src, id)`, `GetActivePowers(src)`, `GetBlood(src)`, `SetBlood(src, n)`, `StopPower(src, id)`.
+* Server: `IsPowerActive(src, id)`, `GetActivePowers(src)`, `GetBlood(src)`, `SetBlood(src, n)`, `StopPower(src, id)`, `SetDots(src, dots)`, `GetDots(src)`, `RefreshDots(src)`.
+
+### Dots
+
+Armor of the Abyss is the one power that reads a character's dots. Out of the box everyone has `Config.Dots` (5 and 5, so 30 % less damage). To use your own character sheets, do either of these from your own server code; nothing else needs changing:
+
+```lua
+-- when a character loads, or when their sheet changes
+exports.obtenebration:SetDots(playerId, { Obtenebration = 4, Fortitude = 2 })   -- 18 % less damage
+```
+
+```lua
+-- or in config.lua: asked once when a player joins, and again on exports.obtenebration:RefreshDots(playerId)
+Config.Hooks.getDots = function(playerId) return { Obtenebration = 4, Fortitude = 2 } end
+```
+
+The server keeps the numbers and sends them to that player in a state bag (`obtDots`). A change applies the next time the armour is cast.
 
 ---
 
@@ -179,12 +202,13 @@ textures/                          smoke.png, wisp.png – the two smoke texture
 | Toggle off / expiry | `Runner.Stop` runs the power's `onStop`, then its `ctx:on` cleanups, then stops particles, deletes entities, blends cameras back, clears focus, pops modifiers, releases timecycle/vignette/post-fx and sounds, and removes hints. The server relays `stop` to the audience and releases holds. |
 | Death / respawn | The tick loop notices a dead ped or a new ped and runs the same stop. |
 | Server expiry | The server sends `obt:forceStop` 3 s after the duration, as a safety net if the client tick never ran. |
-| Disconnect | `playerDropped` relays `stop` to the audience and releases every grab the player caused. Victims also time out their own holds locally. |
-| Resource stop | Every module stops its own state: powers, particles and assets, pools of pitch, holds, remote visuals, modifiers, timecycles, the darkness layer, cameras, screen fade, state bags and test dummies. |
+| Disconnect | `playerDropped` relays `stop` to the audience and releases every grab the player caused. Victims also time out their own holds locally. If a power was up, the drop reason and what the player was doing are written to the console and to `obt_drops.log`. |
+| A pinned NPC changes owner | The client that pinned it asks the server to pass the release to the new owner. Every client also checks every 4 s for an NPC it owns that is still pinned with nothing holding it, and lets it go. |
+| Resource stop | Every module stops its own state: powers, particles, pools of pitch, holds, remote visuals, modifiers, timecycles, the darkness layer, cameras, screen fade, state bags and test dummies. Particle assets are left for FiveM to release. |
 | `/obt_stop` | All of the above, client-side, at once. |
 
 Per power, beyond the shared path:
-* **Shroud of Night:** lift the darkness from anyone it blinded.
+* **Shroud of Night:** lift the darkness from anyone it blinded and take their prompt away.
 * **Shroud of Absence:** stop hiding entities; pop the "inside" modifier.
 * **Arms:** release every grab; take the pool of pitch away.
 * **Shadowstep / Shadow Mark:** fade the screen back in.
@@ -200,10 +224,25 @@ Per power, beyond the shared path:
 * **Smoke, not balls.** Tentacles used to be chains of sphere markers. Each is now one continuous strip of smoke along the same moving curve (so they behave exactly as before): a wide violet edge, a frayed black body and a dense spine, with thin strands winding round it. Loose smoke is long rising wisps. No sphere markers are left anywhere.
 * **Uniform with `werewolf-spellcraft`.** Taken from it: the camera-facing soft textured strips, the violet (`70, 40, 120` and `150, 80, 255`), pools of pitch on the ground, and the rule that nothing is ever drawn *on* a ped. Its arcane particles (hand glow, aura, mist, collapse, dash, hit, blast) are the first choice for the matching effects here. Its runes, circles and glyphs are **not** used.
 * **The arcane particles are not bundled.** They are a third-party pack that `werewolf-spellcraft` streams. This resource plays them when that resource is running and falls back to the game's own smoke when it isn't, in whichever order the two start. Copying the files here would stream the same particle names twice. `Config.FX.streamed = false` turns this off.
-* **Shroud of Night stays put and is one-sided.** It no longer moves. The caster is never blinded and sees only its outline (`casterSees`). For everyone else inside, the whole screen is black, with the HUD kept on top so they can still open the wheel or see the toast telling them why. Outsiders see smoke; how solid is `outsideOpacity`.
-* **Armor of the Abyss** fills the armour bar to the player's maximum on cast and never lowers armour already there; the 35 % reduction applies to weapon and melee damage. The armour it filled is not taken back when the power ends.
+* **Shroud of Night stays put and looks different to each person.** It doesn't move. For everyone but the caster: inside, the whole screen is black, with the HUD kept on top so the prompt and the wheel still show; outside, the cloud is solid (`outsideOpacity`). It is made solid by stacking soft black discs between the viewer and the middle of the cloud, behind a wall of smoke columns, so people in the near half are hidden as well. The caster gets the same cloud at `casterOpacity` and is never blinded. "Shroud of night prompt" in the request was read as: people inside should be told what is happening, so they get a prompt bar for as long as they are inside (`prompt = false` removes it).
+* **Armor of the Abyss scales with dots.** Reduction = `reductionPerDot` x (Obtenebration dots + Fortitude dots), capped at `maxReduction`. This resource has no character sheets, so the dots come from `Config.Dots` unless your server sets them (see *Dots*). 5 + 5 was chosen as the default so the power is worth casting out of the box. The armour bar is filled to the player's maximum on cast and never lowered; the armour is not taken back when the power ends. The reduction applies to weapon and melee damage.
+* **More, longer, thicker tentacles.** Arms of the Abyss went from 4 arms of 3.2 m to 6 arms of 4.6 m, 40 % thicker, standing on a wider ring. Black Metamorphosis went from 4 short arms to 6 that reach about 1.7 m. `thickness` is per power; `Config.Draw.thickness` still scales all smoke.
+* **Tentacles that cover the victim.** Each grab rolls once: 35 % wind round the victim from knees to neck, 45 % coil round the torso, 20 % hold on at the chest as before. The coil is the same strand of smoke carried on round the body, laid flat on it like a bandage, so it has no seam. Everyone sees the same style on the same victim.
+* **Which peds are touched.** By default animals and peds sitting in vehicles are left alone (`Config.Peds`). Pinning an animal or freezing a ped half out of a car door were the likeliest sources of the "ped issues", and animals have no skeleton for the writhing animation or the coil.
+* **A pinned ped is never thrown.** A blast or lash that hits a pinned ped lets it go first. A ragdoll or a push is only applied to a ped that is on foot, alive and loose.
 * **Target highlight never touches the ped.** Locking onto someone shows a bobbing chevron above them, two counter-rotating rings and a faint column at their feet (all `DrawMarker`), plus a "locked" crosshair in the NUI. Entity draw-outline natives are deliberately not used on peds or players: they proved unstable and crashed servers.
 * **Hotbar keys 1-9** override weapon-slot keys by default. NUI sounds are synthesized with WebAudio, and game sounds use verified native sound names. Fonts are bundled locally (Cinzel, Inter; SIL OFL, licences in `ui/fonts/`).
+
+---
+
+## If the game crashes
+
+I could not reproduce a crash outside the game, so nothing here names a single proven cause. Version 2.2.0 removes every risky spot found by reading the code (listed in `AUDIT.md`, section 7) and adds two ways to catch whatever is left:
+
+1. **`obt_drops.log`** (server, automatic). When a player drops while a power is up or within 30 s of casting, one line is written to the server console and to `obt_drops.log` in this resource's folder: the drop reason FiveM reports (for a crash it contains the crash signature), the powers that were active, and the last dozen things that player's client asked for.
+2. **`/obt_trace`** (client). Turn it on before testing, or set `Config.Dev.trace = true`. Every power start and stop, every hold, and every action on a ped (with its model and type) is printed to F8. FiveM writes the same lines to `CitizenFX.log` in `%localappdata%\FiveM\FiveM.app\logs`, so after a crash the last `TRACE` lines say what this resource was doing.
+
+If it still crashes, the line from `obt_drops.log` and the last twenty `TRACE` lines are enough to find it. It also helps to know which power was up and whether the crash hit the caster, a victim or a bystander.
 
 ---
 
@@ -218,7 +257,10 @@ These were checked statically but can only be confirmed in GTA:
 * **DLC particles:** the game's own first candidates (`scr_sum2_hal`, `scr_srr_hal`, `scr_xt_trip`) need a recent game build. Each slot falls back to base-game smoke, then to drawn wisps. `/obt_fx` shows which ones load on your server.
 * **Timecycle fallback:** "invalid timecycle" detection uses `GetTimecycleModifierIndex() == -1`. If a modifier silently does nothing, the NUI vignette still darkens the screen.
 * **Alpha sync:** `SetEntityAlpha` on player peds is applied on every client through the `obtShade` state bag. The exact blend of alpha with the charred shader may look different from what is described here.
-* **NPC ownership migration:** an NPC that changes network owner during a grab is released by the new owner's local timeout, not instantly.
+* **NPC ownership migration:** an NPC that changes network owner during a grab is released through the server or by the 4-second sweep, so it can stay pinned a few seconds longer than the grab lasted.
+* **The solid Shroud:** it is built from see-through layers, so "solid" depends on how the game blends them. If people inside can still be made out from some angle, raise `radius` slightly or tell me the angle. From directly above (a helicopter) the discs are thinnest.
+* **Coils:** they are placed from the victim's pelvis, neck and calf bones with a fixed radius, so on a very large or crouching ped a coil can clip the body or stand off it. An arm that points almost straight at your camera is drawn end-on and can look ragged.
+* **Triangle count:** six idle arms draw about 940 triangles; six arms all cocooning victims about 2,740; a Shroud seen from outside about 700. The cap is `Config.Draw.maxTriangles` (4,000); `/obt_debug` shows the live count.
 * **Shroud of Absence:** relies on `SetEntityLocallyInvisible` every frame for entities inside. Vehicles with occupants hide their occupants too, but attached props of other resources may still render.
 * **Feel of the modifier natives** (`SetPlayerMeleeWeaponDamageModifier`, `SetPlayerWeaponDefenseModifier`, `SetPedMoveRateOverride`, `SetRunSprintMultiplierForPlayer`): names and argument counts are verified, but how much faster, stronger or tougher you feel needs tuning in game. `GetPlayerMaxArmour` is used for the armour fill; if it reports 0, 100 is used.
 

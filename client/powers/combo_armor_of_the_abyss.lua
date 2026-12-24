@@ -2,21 +2,33 @@
 -- Combination: Armor of the Abyss (Obtenebration •••, Fortitude •••) – Lore of the Clans p.124-125.
 -- Strands of darkness weave around you and solidify into a suit of shadow armour that protects
 -- you without encumbering you. Gameplay: the moment you cast it your armour bar is filled, and
--- for the duration you take 35% less damage from weapons and fists (Config: damageTaken,
--- armorFill). Your body is encased in dark, smoking plates.
+-- for the duration you take 3% less damage from weapons and fists for every dot of Obtenebration
+-- and every dot of Fortitude you have (Config.Dots, or your server's character data through
+-- exports.obtenebration:SetDots). Obtenebration 5 + Fortitude 5 = 30% less damage.
+-- Your body is encased in dark, smoking plates.
 -- Visible in 5s: your armour bar fills, strands of smoke wrap your body, then a dark smoking
--- shell clings to torso, arms and legs.
+-- shell clings to torso, arms and legs; the hint shows your dots and the reduction.
 
 local ANCHORS = { Bones.spine3, Bones.lForearm, Bones.rForearm, Bones.lCalf, Bones.rCalf, Bones.head }
+
+-- The share of damage the armour takes away, from the caster's dots. Returns reduction, obt, fort.
+local function reduction(cfg)
+    local obt, fort = Obt.Dots('Obtenebration'), Obt.Dots('Fortitude')
+    local r = (obt + fort) * Obt.Num(cfg.reductionPerDot, 0.0, 1.0, 0.03)
+    return Obt.Clamp(r, 0.0, Obt.Num(cfg.maxReduction, 0.0, 0.95, 0.75)), obt, fort
+end
 
 RegisterPower({
     id = 'ArmorOfTheAbyss', label = 'Armor of the Abyss', dots = 3, combo = 'Fortitude •••',
     icon = 'armor', order = 103, toggle = true,
-    description = 'Strands of darkness weave around you and harden into shadow armour. Your armour is filled and you take 35% less damage.',
+    description = 'Strands of darkness weave around you and harden into shadow armour. Your armour is filled and you take 3% less damage per dot of Obtenebration and Fortitude.',
     targeting = 'none',
 
     onStart = function(ctx)
         local cfg, ped = ctx.cfg, ctx.ped
+        local less, obt, fort = reduction(cfg)
+        local taken = 1.0 - less              -- what is left of every hit
+        ctx.store.taken, ctx.store.obt, ctx.store.fort = taken, obt, fort
         ctx:burst('appear', GetEntityCoords(ped), 0.9, 'land')
         -- fill the armour bar on cast (never lowers armour you already have)
         local fill = tonumber(cfg.armorFill) or 0
@@ -37,13 +49,14 @@ RegisterPower({
         -- the shell solidifies after the weave
         SetTimeout(900, function()
             if not ctx.alive then return end
-            ctx:mods({ defense = cfg.damageTaken, meleeDefense = cfg.damageTaken, scorched = true,
+            ctx:mods({ defense = taken, meleeDefense = taken, scorched = true,
                        alpha = cfg.alpha, shadeFx = 'aura' })
             for i, b in ipairs(ANCHORS) do ctx:fxBone(i == 1 and 'aura' or 'wisp', PlayerPedId(), b, i == 1 and 0.8 or 0.45) end
             Screen.Shake('SMALL_EXPLOSION_SHAKE', 0.12)
             Sfx.Play('land')
         end)
-        ctx:hint({ ('Armor of the Abyss – %d%% less damage'):format(math.floor((1.0 - cfg.damageTaken) * 100 + 0.5)),
+        ctx:hint({ ('Armor of the Abyss – %d%% less damage'):format(math.floor(less * 100 + 0.5)),
+                   ('Obtenebration %d + Fortitude %d, %g%% each'):format(obt, fort, cfg.reductionPerDot * 100),
                    fill > 0 and 'Armour filled' or nil })
     end,
 
@@ -64,7 +77,8 @@ RegisterPower({
 
     verify = function(ctx)
         if not Mods.Has(ctx.key) then return false, 'armour never solidified' end
-        return true, ('shadow armour on, damage x%.2f, armour bar %d -> %d'):format(
-            ctx.cfg.damageTaken, ctx.store.armourBefore or -1, ctx.store.armourAfter or -1)
+        return true, ('shadow armour on, %d dots = damage x%.2f, armour bar %d -> %d'):format(
+            (ctx.store.obt or 0) + (ctx.store.fort or 0), ctx.store.taken or 1.0,
+            ctx.store.armourBefore or -1, ctx.store.armourAfter or -1)
     end,
 })

@@ -17,12 +17,41 @@ function Obt.Log(level, fmt, ...)
     print(PREFIX .. tag .. msg)
 end
 
+---Crash hunting: one short line per step, only while tracing is on (Config.Dev.trace or
+---/obt_trace). The client console is also written to FiveM's log file, so after a crash the
+---last TRACE line in that file names what this resource was doing.
+Obt.tracing = Config.Dev and Config.Dev.trace == true
+function Obt.Trace(fmt, ...)
+    if not Obt.tracing then return end
+    local ok, msg = pcall(string.format, fmt, ...)
+    print(PREFIX .. 'TRACE ' .. (ok and msg or tostring(fmt)))
+end
+
 function Obt.Clamp(v, lo, hi)
     if v < lo then return lo elseif v > hi then return hi end
     return v
 end
 
 function Obt.Lerp(a, b, t) return a + (b - a) * t end
+
+---Is `v` an ordinary number (not NaN, not infinite)? Game natives that take positions, forces
+---or sizes must never be handed anything else: NaN in a physics or draw call can crash the game.
+function Obt.Finite(v)
+    return type(v) == 'number' and v == v and v > -1e9 and v < 1e9
+end
+
+---Is `v` a vector3 made of ordinary numbers, within the game world?
+function Obt.SaneV3(v)
+    return v ~= nil and Obt.Finite(v.x) and Obt.Finite(v.y) and Obt.Finite(v.z)
+        and math.abs(v.x) < 20000.0 and math.abs(v.y) < 20000.0 and v.z > -500.0 and v.z < 5000.0
+end
+
+---A number from untrusted data (network, config), clamped. `def` when it is not a number.
+function Obt.Num(v, lo, hi, def)
+    v = tonumber(v)
+    if not v or v ~= v then return def end
+    return Obt.Clamp(v, lo, hi)
+end
 
 ---Smooth 0..1 easing.
 function Obt.Smooth(t)
@@ -35,7 +64,12 @@ function Obt.V3(t)
     if t == nil then return nil end
     if type(t) == 'vector3' then return t end
     if type(t) == 'table' and tonumber(t.x) and tonumber(t.y) and tonumber(t.z) then
-        return vector3(tonumber(t.x) + 0.0, tonumber(t.y) + 0.0, tonumber(t.z) + 0.0)
+        local x, y, z = tonumber(t.x) + 0.0, tonumber(t.y) + 0.0, tonumber(t.z) + 0.0
+        -- numbers from the network: never let NaN or an absurd position through
+        if x ~= x or y ~= y or z ~= z or math.abs(x) > 20000.0 or math.abs(y) > 20000.0 or math.abs(z) > 20000.0 then
+            return nil
+        end
+        return vector3(x, y, z)
     end
     return nil
 end
@@ -92,4 +126,13 @@ function Obt.Hook(name, info)
         return nil
     end
     return ret
+end
+
+---A player's dots in a discipline ('Obtenebration', 'Fortitude').
+---Client: your own dots (set by the server through the `obtDots` state bag, else Config.Dots).
+function Obt.Dots(name)
+    local cap = tonumber(Config.Dots.max) or 10
+    local own = (not Obt.IsServer) and LocalPlayer and LocalPlayer.state and LocalPlayer.state.obtDots or nil
+    local v = type(own) == 'table' and own[name] or nil
+    return math.floor(Obt.Num(v, 0, cap, Obt.Num(Config.Dots[name], 0, cap, 0)))
 end

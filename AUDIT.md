@@ -186,7 +186,39 @@ This audit describes the original resource and the first rebuild. Sections 2 and
 | Remove all elder powers except Shadowstep | The Darkness Within, Shadow Perspective, Shadow Lair, Shadow Twin, Oubliette, Shadow Watchtower and Ahriman's Demesne are gone: files, config blocks, icons, NUI layers, server action handlers and the helpers only they used (scripted-camera helpers, the "void" and channel-bar UI, freeze holds, vehicle blast). Shadow Mark stays because it only needs Shadowstep. |
 | Tentacles as one piece of smoke; no balls; longer wisps | The sphere-marker chains are replaced by a ribbon renderer (`client/core/draw.lua`): one camera-facing textured strip per tentacle along the same animated curve, and long rising wisps for loose smoke. `Draw.Sphere` and `Draw.Beam` no longer exist. |
 | Look uniform with the werewolf spellcasting, without the runes | Same technique (soft textured strips), same violets, pools of pitch, and that resource's arcane particles as first candidates when it is running. Its runes, circles and glyphs were left out. |
-| Shroud of Night stationary, transparent to the user, complete darkness for anyone inside | It no longer moves. The caster sees an outline only and is never blinded. Everyone else inside gets a fully black screen; outsiders see a mound of smoke. |
-| Armor of the Abyss: 35 % less damage, fill armour on cast | `damageTaken = 0.65`, `armorFill = 1.0`. |
+| Shroud of Night stationary, transparent to the user, complete darkness for anyone inside | It no longer moves. The caster sees an outline only and is never blinded. Everyone else inside gets a fully black screen; outsiders see a mound of smoke. (Changed again in 2.2.0.) |
+| Armor of the Abyss: 35 % less damage, fill armour on cast | `damageTaken = 0.65`, `armorFill = 1.0`. (Changed again in 2.2.0.) |
+
+## 7. Changes in 2.2.0
+
+### Requests
+
+| Request | What changed |
+|---|---|
+| Tentacles "a little more plenty and then longer and thicker" | Arms of the Abyss: 4 → 6 arms, 3.2 → 4.6 m, 40 % thicker, wider ring, reach 9 → 10 m. Black Metamorphosis: 4 → 6 arms, about 1.1 → 1.7 m, 40 % thicker. All in `config.lua`. |
+| "Make the tentacles cover more of the ped in some cases" | A grabbing arm now continues round its victim as the same strand: round the torso (45 % of grabs) or from knees to neck (35 %). The rest hold at the chest as before. |
+| Shroud of Night: completely dark for whoever is inside, the effect completely dark for everyone, very transparent for the caster | Inside: black screen (unchanged) plus a prompt bar. Outside: the cloud is now solid, so nobody sees in. Caster: the same cloud at 14 % instead of only an outline. |
+| Armor of the Abyss: 3 % less damage per dot of Obtenebration and Fortitude, fill the armour bar | `reductionPerDot = 0.03` x (Obtenebration + Fortitude dots), capped at 75 %. Dots default to 5 + 5 and can be set per player by the server. The armour fill is unchanged. |
+| "Some crashes that are pretty difficult to deal with", "some ped issues" | See below. |
+
+### Crash and ped review
+
+No crash could be reproduced outside the game, and the report did not say which power or situation crashed, so no single cause is proven. Reading every place where the resource touches a ped, the network or the renderer turned up the following, all fixed:
+
+| Finding | Why it matters | Fix |
+|---|---|---|
+| A grabbed NPC had `SetBlockingOfNonTemporaryEvents(ped, true)` set and never cleared | After release the NPC ignored the world for good: it stood there, didn't flee, didn't react. This matches "ped issues". | Cleared whenever a hold ends, by whichever client ends it. |
+| Grabs were applied to animals | Animals have no human skeleton for the writhing animation, and a frozen animal with human tasks misbehaves. | `Config.Peds.animals = false`: animals are never targeted, and a grab message for one is ignored. |
+| Grabs were applied to peds in vehicles (`TaskLeaveVehicle`, then an immediate freeze) | The ped was frozen halfway out of the door, attached to the car. | `Config.Peds.inVehicles = false`. If enabled, the ped is taken out of the seat cleanly before it is pinned. |
+| A lash or blast could ragdoll and push a ped that was frozen by a hold | A frozen ragdoll with a force applied is a broken physics state. | The blow releases the ped first. Force and ragdoll only on peds that are on foot, alive, loose and have physics. |
+| An NPC that changed network owner while pinned stayed frozen | The new owner had no record of the hold. | The old owner asks the server to pass the release on; a release with no record still unfreezes; every client sweeps for leftovers every 4 s. |
+| Numbers from the network were used as they came (`n`, radius, length, lifetime, lists) | A bad or hostile value could ask for millions of strips or a NaN position. | Every remote handler clamps what it receives; relay payloads over 2 kB are dropped by the server. |
+| Positions were passed to natives unchecked | A bone read from a ped that has just been deleted, or a NaN, would go into draw, particle, force and teleport natives. | `Obt.SaneV3` / `Obt.Num` guard the renderer, particles, forces and teleports. A "limb" longer than 80 m is not drawn. |
+| `RemoveNamedPtfxAsset` on resource stop, for every asset used | The assets include the game's `core` and the arcane assets another resource may be playing. | No longer removed by hand; FiveM releases them. Looped effects are checked with `DoesParticleFxLoopedExist` before being stopped. |
+| Tenebrous Form scanned every ped and vehicle in the game every frame | Thousands of native calls per frame; not a crash by itself but a stall risk on busy servers. | The scan runs four times a second; only nearby entities are refreshed each frame. |
+| Shadowstep moved a passenger's ped while it sat in a seat | Teleporting a seated ped desyncs it from the vehicle. | A passenger leaves the seat first. A ped that can't be taken (in a vehicle, an animal) is not dragged. |
+| Modifier values were passed to the game unclamped | A config typo could feed an out-of-range multiplier to the player natives. | `Mods.Push` clamps every number to the range the game accepts. |
+
+Added for whatever is left: `/obt_trace` (client step log) and `obt_drops.log` (server: drop reason, active powers and recent requests for any player who drops during or just after a power). README, *If the game crashes*, says how to use them.
 
 See README.md for the new architecture and TESTING.md for the in-game checklist.

@@ -10,9 +10,12 @@
 --   obt:relay  (id, phase, data)       ask server to forward a visual phase to nearby players
 --   obt:act    (ref, action, params)   apply an action to a ped/player the caster does not own
 --   obt:freed  (casterSid, tag)        a victim broke free (Arms of the Abyss)
+--   obt:unhold (netId)                 "this NPC is still pinned and I no longer own it": ask its owner to let go
+--   obt:dots   (obt, fort)             dev only: set my own dots (/obt_dots)
 --   obt:markpos (seq, ref)             Shadow Mark: current position of the marked ped
 -- (server -> client):
 --   obt:res, obt:forceStop, obt:rfx, obt:act, obt:freed, obt:blood, obt:perms, obt:markpos
+-- A player's dots travel in the replicated player state bag key `obtDots`.
 
 local SEC = Config.Security
 
@@ -45,11 +48,51 @@ local function SendBlood(src)
     TriggerClientEvent('obt:blood', src, p.blood, Config.Blood.max)
 end
 
+-------------------------------------------------------------------------------
+-- Discipline dots (Armor of the Abyss scales with them)
+-------------------------------------------------------------------------------
+local DISCIPLINES = { 'Obtenebration', 'Fortitude' }
+
+local function CleanDots(t)
+    local out = {}
+    local cap = tonumber(Config.Dots.max) or 10
+    for _, name in ipairs(DISCIPLINES) do
+        local v = type(t) == 'table' and (t[name] or t[name:lower()]) or nil
+        out[name] = math.floor(Obt.Num(v, 0, cap, tonumber(Config.Dots[name]) or 0))
+    end
+    return out
+end
+
+---Set a player's dots. `dots` = { Obtenebration = n, Fortitude = n }; nil = back to Config.Dots.
+local function SetDots(src, dots)
+    src = tonumber(src)
+    if not src or not GetPlayerName(src) then return false end
+    local clean = CleanDots(dots)
+    State.Get(src).dots = clean
+    Player(src).state:set('obtDots', clean, true)
+    return true
+end
+
+---Ask Config.Hooks.getDots (if any) for a player's dots and apply them.
+local function RefreshDots(src)
+    src = tonumber(src)
+    if not src or not GetPlayerName(src) then return false end
+    local got = Obt.Hook('getDots', src)
+    return SetDots(src, type(got) == 'table' and got or State.Get(src).dots)
+end
+
 RegisterNetEvent('obt:hello', function()
     local src = source
     State.Get(src)
     TriggerClientEvent('obt:perms', src, { dev = IsDev(src), devMode = Config.DevMode })
     SendBlood(src)
+    RefreshDots(src)
+end)
+
+RegisterNetEvent('obt:dots', function(obt, fort)
+    local src = source
+    if not IsDev(src) or not State.Rate(src, 'misc', 5) then return end
+    SetDots(src, { Obtenebration = obt, Fortitude = fort })
 end)
 
 -------------------------------------------------------------------------------
@@ -130,6 +173,7 @@ RegisterNetEvent('obt:req', function(seq, id, payload)
     end
 
     if not Obt.ValidId(id) then return deny('unknown_power') end
+    State.Note(src, 'cast ' .. id)
     local allowed, why = CanUse(src, id)
     if not allowed then return deny(why) end
 
@@ -221,6 +265,10 @@ RegisterNetEvent('obt:relay', function(id, phase, data)
     local a = p.active[id]
     if not a and not State.RecentlyCasting(src) then return end
     data = type(data) == 'table' and data or {}
+    -- visuals are small: anything bulky is not one of ours and is not passed on
+    local okJson, packed = pcall(json.encode, data)
+    if not okJson or #packed > 2000 then return end
+    if phase ~= 'targets' and phase ~= 'move' then State.Note(src, ('relay %s.%s'):format(id, phase)) end
     if a and phase == 'start' then a.startData = data end
     SendRelay(src, id, phase, data, a)
 end)
@@ -252,6 +300,7 @@ RegisterNetEvent('obt:act', function(ref, action, params)
     if not State.Rate(src, 'act', SEC.actionsPerSec) then return end
     if not State.RecentlyCasting(src) then return end
     params = fn(type(params) == 'table' and params or {})
+    State.Note(src, ('act %s -> %s'):format(action, ref.sid and ('player ' .. tostring(ref.sid)) or ('net ' .. tostring(ref.net))))
 
     local pos = PlayerPos(src)
     if not pos then return end
@@ -319,6 +368,19 @@ RegisterNetEvent('obt:markpos', function(seq, ref)
     TriggerClientEvent('obt:markpos', src, seq, Obt.T3(GetEntityCoords(ent)))
 end)
 
+-- An NPC is still pinned, and the client that pinned it no longer owns it: pass the release on
+-- to whoever owns it now. Releasing is harmless, so any client may ask (rate-limited).
+RegisterNetEvent('obt:unhold', function(net)
+    local src = source
+    net = tonumber(net)
+    if not net or not State.Rate(src, 'misc', 5) then return end
+    local ent = NetworkGetEntityFromNetworkId(net)
+    if not ent or ent == 0 or not DoesEntityExist(ent) then return end
+    local owner = NetworkGetEntityOwner(ent)
+    if not owner or owner <= 0 or GetPlayerPed(owner) == ent then return end
+    TriggerClientEvent('obt:act', owner, net, 'release', { tag = '' }, src)
+end)
+
 RegisterNetEvent('obt:freed', function(casterSid, tag)
     local src = source
     casterSid = tonumber(casterSid)
@@ -331,10 +393,30 @@ end)
 -------------------------------------------------------------------------------
 -- Lifecycle: drops, expiry, late-joiner sync, blood regen
 -------------------------------------------------------------------------------
-AddEventHandler('playerDropped', function()
+-- Crash hunting. FiveM puts the crash signature in the drop reason ("Game crashed: ..."). If a
+-- player drops while a power is up, or just after using one, write down the reason, what was
+-- active and the last things their client asked for: to the console and to obt_drops.log in
+-- this resource's folder.
+local function LogDrop(src, p, reason)
+    local active = {}
+    for id, a in pairs(p.active) do active[#active + 1] = ('%s (%.0fs in)'):format(id, State.Now() - a.since) end
+    local recent = (State.Now() - p.lastCast) <= 30.0
+    if #active == 0 and not recent then return end
+    local line = ('%s | player %s dropped: %s | active: %s | last: %s'):format(
+        os.date('%Y-%m-%d %H:%M:%S'), tostring(src), tostring(reason),
+        #active > 0 and table.concat(active, ', ') or 'none (cast within the last 30 s)',
+        #p.trail > 0 and table.concat(p.trail, ' > ') or 'nothing recorded')
+    Obt.Log('warn', '%s', line)
+    local old = LoadResourceFile(Obt.Resource, 'obt_drops.log') or ''
+    if #old > 60000 then old = old:sub(-30000) end
+    SaveResourceFile(Obt.Resource, 'obt_drops.log', old .. line .. '\n', -1)
+end
+
+AddEventHandler('playerDropped', function(reason)
     local src = source
     if not State.Exists(src) then return end
     local p = State.Get(src)
+    pcall(LogDrop, src, p, reason)
     for id in pairs(p.active) do EndPower(src, id, 'dropped') end
     ReleaseHolds(src)
     State.Clear(src)
@@ -401,6 +483,13 @@ exports('SetBlood', function(src, value)
     local p = State.Get(src)
     p.blood = Obt.Clamp(math.floor(tonumber(value) or 0), 0, Config.Blood.max)
     SendBlood(src)
+end)
+-- Dots: exports.obtenebration:SetDots(playerId, { Obtenebration = 4, Fortitude = 2 })
+exports('SetDots', SetDots)
+exports('RefreshDots', function(src) return RefreshDots(tonumber(src)) end)
+exports('GetDots', function(src)
+    src = tonumber(src)
+    return State.Exists(src) and State.Get(src).dots or CleanDots(nil)
 end)
 exports('StopPower', function(src, id)
     src = tonumber(src)

@@ -16,6 +16,11 @@ RegisterPower({
         local victim = ctx.target.ped
 
         if victim and cfg.pullOnPed and DoesEntityExist(victim) then
+            if not Act.Eligible(victim) then
+                UI.Toast('The shadows cannot take hold of them right now.', 'warn')
+                ctx.store.pulled = true
+                return
+            end
             local to = pos + GetEntityForwardVector(ped) * 1.6
             ctx:burst('burst', GetEntityCoords(victim), 1.0, 'teleport', 1.3)
             ctx:act(victim, 'pull', { to = Obt.T3(to) })
@@ -26,6 +31,10 @@ RegisterPower({
         end
 
         local dest = Act.GroundAt(ctx.target.coords)
+        if not Obt.SaneV3(dest) then
+            UI.Toast('There is no shadow there to step into.', 'warn')
+            return
+        end
         local dir = dest - pos
         local heading = GetHeadingFromVector_2d(dir.x, dir.y)
         ctx:on(function()  -- whatever happens, never leave the screen black
@@ -38,7 +47,13 @@ RegisterPower({
 
         local ent = ped
         local veh = GetVehiclePedIsIn(ped, false)
-        if veh ~= 0 and GetPedInVehicleSeat(veh, -1) == ped then ent = veh end
+        if veh ~= 0 then
+            if GetPedInVehicleSeat(veh, -1) == ped then
+                ent = veh                          -- the driver takes the vehicle along
+            else
+                ClearPedTasksImmediately(ped)      -- a passenger leaves the seat first, then steps
+            end
+        end
         SetEntityCoordsNoOffset(ent, dest.x, dest.y, dest.z + (ent == veh and 0.5 or 0.05), false, false, false)
         SetEntityHeading(ent, heading)
         SetGameplayCamRelativeHeading(0.0)
